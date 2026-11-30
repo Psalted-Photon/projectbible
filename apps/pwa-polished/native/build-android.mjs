@@ -32,6 +32,7 @@
 import { execFileSync, execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gatherIncluded } from './gather-included.mjs';
@@ -57,19 +58,39 @@ const RELEASE_DIR = join(NATIVE, 'release');
 const PUBLISHED = join(APP, 'public', 'android', 'version.json');
 const APP_ID = 'com.irisbible.app';
 
-// The permanent signing key (see app/build.gradle). Same folder Gradle reads.
-const SIGNING_DIR = process.env.IRIS_SIGNING_DIR || join(process.env.USERPROFILE ?? '', 'irisbible-signing');
+const WINDOWS = process.platform === 'win32';
+/** Windows tools end in .exe or .bat; Linux ones have no extension. */
+const EXE = WINDOWS ? '.exe' : '';
+const SCRIPT = WINDOWS ? '.bat' : '';
 
-// Gradle 8 cannot run on Java 25 (this PC's default), so it gets Android
-// Studio's own Java 21, and the SDK Android Studio installed.
-const SDK = process.env.ANDROID_HOME || join(process.env.LOCALAPPDATA ?? '', 'Android', 'Sdk');
+// The permanent signing key (see app/build.gradle). Same folder Gradle reads:
+// the home folder (user.home), C:\Users\<name> or /home/<name>.
+const SIGNING_DIR = process.env.IRIS_SIGNING_DIR || join(homedir(), 'irisbible-signing');
+
+// Gradle 8 cannot run on Java 25 (the default Java, and Android Studio's own
+// on Linux), so it needs Java 21: on Windows the one inside Android Studio,
+// on Linux the openjdk-21-jdk package. The SDK is where Android Studio puts it.
+const SDK =
+  process.env.ANDROID_HOME ||
+  (WINDOWS ? join(process.env.LOCALAPPDATA ?? '', 'Android', 'Sdk') : join(homedir(), 'Android', 'Sdk'));
+const JVM = '/usr/lib/jvm';
 const JBR = [
   process.env.ANDROID_JAVA_HOME,
-  'C:\\Program Files\\Android\\Android Studio\\jbr',
-].find((p) => p && existsSync(join(p, 'bin', 'java.exe')));
-if (!JBR) fail("Could not find Android Studio's Java (C:\\Program Files\\Android\\Android Studio\\jbr).");
+  ...(WINDOWS
+    ? ['C:\\Program Files\\Android\\Android Studio\\jbr']
+    : existsSync(JVM)
+      ? readdirSync(JVM).filter((name) => name.startsWith('java-21-openjdk')).map((name) => join(JVM, name))
+      : []),
+].find((p) => p && existsSync(join(p, 'bin', `java${EXE}`)));
+if (!JBR) {
+  fail(
+    WINDOWS
+      ? "Could not find Android Studio's Java (C:\\Program Files\\Android\\Android Studio\\jbr)."
+      : `Could not find Java 21 in ${JVM}. Install it with: sudo apt install openjdk-21-jdk`,
+  );
+}
 if (!existsSync(SDK)) fail(`Could not find the Android SDK at ${SDK}.`);
-const ADB = join(SDK, 'platform-tools', 'adb.exe');
+const ADB = join(SDK, 'platform-tools', `adb${EXE}`);
 const env = { ...process.env, JAVA_HOME: JBR, ANDROID_HOME: SDK, ANDROID_SDK_ROOT: SDK };
 
 function fail(message) {
@@ -130,10 +151,10 @@ function apksigner() {
   const tools = join(SDK, 'build-tools');
   const versions = existsSync(tools)
     ? readdirSync(tools)
-        .filter((v) => existsSync(join(tools, v, 'apksigner.bat')))
+        .filter((v) => existsSync(join(tools, v, `apksigner${SCRIPT}`)))
         .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
     : [];
-  return versions.length ? join(tools, versions[0], 'apksigner.bat') : null;
+  return versions.length ? join(tools, versions[0], `apksigner${SCRIPT}`) : null;
 }
 
 /**
@@ -143,7 +164,8 @@ function apksigner() {
 function checkSignedWithReleaseKey(apk) {
   const tool = apksigner();
   if (!tool) fail('Could not find apksigner in the Android SDK build tools.');
-  const printed = execFileSync(tool, ['verify', '--print-certs', apk], { encoding: 'utf8', env, shell: true });
+  // A .bat needs a shell to run; on Linux apksigner runs directly.
+  const printed = execFileSync(tool, ['verify', '--print-certs', apk], { encoding: 'utf8', env, shell: WINDOWS });
   const inApk = printed.match(/certificate SHA-256 digest:\s*([0-9a-f]+)/i)?.[1]?.toLowerCase();
   const saved = readFileSync(join(SIGNING_DIR, 'fingerprint.txt'), 'utf8')
     .match(/SHA-256:\s*([0-9A-F:]+)/i)?.[1]
@@ -190,7 +212,7 @@ if (!SKIP_WEB) {
 
 const versionArgs = `-PirisVersionCode=${version.code} -PirisVersionName=${version.name}`;
 // By full path: this shell may not look in the current folder for commands.
-const gradlew = `"${join(ANDROID, 'gradlew.bat')}"`;
+const gradlew = `"${join(ANDROID, `gradlew${SCRIPT}`)}"`;
 let apkToInstall = TEST_APK;
 
 if (!RELEASE) {
