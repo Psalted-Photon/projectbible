@@ -1,12 +1,12 @@
 {
-  "versionCode": 492119,
-  "versionName": "2026.12.8",
+  "versionCode": 492414,
+  "versionName": "2026.12.8.2",
   "published": "2026-12-08",
-  "notes": "In 1 Timothy 5:18, the Old Testament quote card now shows Luke 10:7 next to Deuteronomy 25:4, in the translation you're reading.",
+  "notes": "The Auto-Read Alarm can read any of your reading plans. Pick one under What to read, and it reads that plan's whole day, checking off each chapter as you hear it.",
   "apk": {
-    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2026.12.8/irisBible-2026.12.8.apk",
-    "bytes": 987376192,
-    "sha256": "fe25356328714208c9b4cd5efdadc053b4cb38557a6f313e1ca71b91105c9ac9"
+    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2026.12.8.2/irisBible-2026.12.8.2.apk",
+    "bytes": 987377224,
+    "sha256": "160e76cd950834cfdfb028a40e91c103a07f22c0e4fb89864a3d3d654340db83"
   },
   "minAndroid": "7.0"
 }
