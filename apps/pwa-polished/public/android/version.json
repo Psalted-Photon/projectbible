@@ -1,12 +1,12 @@
 {
-  "versionCode": 470597,
-  "versionName": "2026.11.23.3",
-  "published": "2026-11-23",
-  "notes": "Start reading on the alarm speaks again. In Story Mode the title bar shows whole letters and sits snug under the top bar.",
+  "versionCode": 492119,
+  "versionName": "2026.12.8",
+  "published": "2026-12-08",
+  "notes": "In 1 Timothy 5:18, the Old Testament quote card now shows Luke 10:7 next to Deuteronomy 25:4, in the translation you're reading.",
   "apk": {
-    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2026.11.23.3/irisBible-2026.11.23.3.apk",
-    "bytes": 987376080,
-    "sha256": "7b6b48f7c4aff17da0c989e1b80ffc25f7841b2f49cfd7f5d5eb33cba0bdbd0f"
+    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2026.12.8/irisBible-2026.12.8.apk",
+    "bytes": 987376192,
+    "sha256": "fe25356328714208c9b4cd5efdadc053b4cb38557a6f313e1ca71b91105c9ac9"
   },
   "minAndroid": "7.0"
 }
