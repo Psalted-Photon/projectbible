@@ -25,6 +25,7 @@ import {
   type WakeAlarmSettings,
 } from '../../adapters/settings';
 import { remindersInEffect } from '../devotionals/slot';
+import { findAlarmPlan, planDisplayName } from '../readingPlans';
 
 export interface PhoneAlarmStatus {
   /** "prompt": not asked yet, so asking will show Android's question. */
@@ -35,10 +36,18 @@ export interface PhoneAlarmStatus {
   nextAlarm: number;
 }
 
-/** What the alarm's notification says, as the server's wake-alarm-send words it. */
+/**
+ * What the alarm's notification says, as the server's wake-alarm-send words
+ * it, except that a plan alarm names its plan: the phone knows the plan, the
+ * server does not. A plan that is finished or removed reads from where you
+ * left off, so the words say that.
+ */
 function alarmBody(alarm: WakeAlarmSettings): string {
   if (alarm.source === 'chapter' && alarm.book) return `Tap to read ${alarm.book} ${alarm.chapter ?? 1}.`;
-  if (alarm.source === 'plan') return "Tap to read today's plan.";
+  if (alarm.source === 'plan') {
+    const plan = findAlarmPlan(alarm.planId);
+    if (plan) return `Tap to read ${planDisplayName(plan.plan?.config)}.`;
+  }
   return 'Tap to pick up where you left off.';
 }
 

@@ -12,9 +12,7 @@ import { navigationStore } from '../../stores/navigationStore';
 import { localDateStr } from '../../stores/clockStore';
 import { getWakeAlarmSettings } from '../../adapters/settings';
 import { BIBLE_BOOKS } from '../bibleData';
-
-const STORAGE_ACTIVE_PLANS = 'projectbible_active_reading_plans';
-const STORAGE_ACTIVE_PLAN = 'projectbible_active_reading_plan'; // legacy key
+import { findAlarmPlan, planDisplayName } from '../readingPlans';
 
 export interface AlarmPassage {
   book: string;
@@ -39,22 +37,13 @@ function currentPosition(): AlarmPassage {
 }
 
 /**
- * The first chapter of a day's reading in the most recently added plan.
- * Returns null when there is no plan, or that day is not a reading day.
+ * The first chapter of a day's reading in the alarm's plan (the newest plan
+ * for an alarm saved before plans could be chosen). Returns null when that
+ * plan is finished or removed, or that day is not a reading day.
  */
-function planPassage(at: Date): AlarmPassage | null {
+function planPassage(at: Date, planId: string | undefined): AlarmPassage | null {
   try {
-    let data: { id: string; plan: any } | null = null;
-
-    const storedNew = localStorage.getItem(STORAGE_ACTIVE_PLANS);
-    if (storedNew) {
-      const plans: Array<{ id: string; plan: any }> = JSON.parse(storedNew);
-      if (plans.length > 0) data = plans[plans.length - 1];
-    } else {
-      const storedOld = localStorage.getItem(STORAGE_ACTIVE_PLAN);
-      if (storedOld) data = JSON.parse(storedOld);
-    }
-
+    const data = findAlarmPlan(planId);
     const days = data?.plan?.days;
     if (!Array.isArray(days)) return null;
 
@@ -67,7 +56,7 @@ function planPassage(at: Date): AlarmPassage | null {
       book: first.book,
       chapter: first.chapter,
       label: `${first.book} ${first.chapter}`,
-      because: "today's reading in your plan",
+      because: `today's reading in ${planDisplayName(data?.plan?.config)}`,
     };
   } catch {
     return null;
@@ -102,9 +91,13 @@ export function resolveAlarmPassage(at: Date = new Date()): AlarmPassage {
   }
 
   if (alarm.source === 'plan') {
-    const fromPlan = planPassage(at);
+    const fromPlan = planPassage(at, alarm.planId);
     if (fromPlan) return clamp(fromPlan);
-    // Plan finished, not started, or today is a rest day.
+    // The chosen plan is finished or removed: say so rather than look like a rest day.
+    if (alarm.planId && !findAlarmPlan(alarm.planId)) {
+      return clamp({ ...currentPosition(), because: "where you left off — your alarm's plan is no longer active" });
+    }
+    // No plan, not started, or today is a rest day.
     return clamp({ ...currentPosition(), because: 'where you left off — no plan reading today' });
   }
 

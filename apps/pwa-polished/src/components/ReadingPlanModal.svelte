@@ -33,6 +33,7 @@
   import { devotionalTarget } from '../stores/devotionalStore';
   import CloseX from './CloseX.svelte';
   import { countOf, scheduleText, planDateText } from '../lib/countText';
+  import { readActivePlans, planDisplayName, ACTIVE_PLANS_KEY, LEGACY_ACTIVE_PLAN_KEY } from '../lib/readingPlans';
   
   export let isOpen = false;
   
@@ -48,8 +49,7 @@
   let activePlanViewTab: string = ''; // plan id or 'all'
   
   // Storage keys
-  const STORAGE_ACTIVE_PLAN = 'projectbible_active_reading_plan'; // legacy key (migration source)
-  const STORAGE_ACTIVE_PLANS = 'projectbible_active_reading_plans'; // new multi-plan key
+  const STORAGE_ACTIVE_PLANS = ACTIVE_PLANS_KEY; // multi-plan key
   const STORAGE_PLAN_HISTORY = 'projectbible_reading_plan_history';
   
   // Create plan form state. This component is mounted once for the whole app
@@ -223,11 +223,10 @@
 
   function loadActivePlan() {
     try {
-      // Try localStorage first (signed-in), then sessionStorage (signed-out / temporary)
-      const storedNew = localStorage.getItem(STORAGE_ACTIVE_PLANS) ?? sessionStorage.getItem(STORAGE_ACTIVE_PLANS);
-      if (storedNew) {
-        const data: Array<{id: string, plan: ReadingPlan}> = JSON.parse(storedNew);
-        activePlans = data;
+      // localStorage first (signed in), then sessionStorage (signed out / temporary)
+      const stored = readActivePlans();
+      if (stored.from === 'list') {
+        activePlans = stored.plans;
         for (const entry of activePlans) {
           if (entry.plan) {
             entry.plan.config.startDate = new Date(entry.plan.config.startDate);
@@ -239,22 +238,18 @@
         if (!selectedPlanId || !activePlans.find(p => p.id === selectedPlanId)) {
           selectedPlanId = activePlans.length > 0 ? activePlans[activePlans.length - 1].id : null;
         }
-      } else {
+      } else if (stored.from === 'legacy') {
         // Migrate from legacy single-plan key
-        const storedOld = localStorage.getItem(STORAGE_ACTIVE_PLAN);
-        if (storedOld) {
-          const data = JSON.parse(storedOld);
-          activePlans = [{ id: data.id, plan: data.plan }];
-          if (activePlans[0].plan) {
-            activePlans[0].plan.config.startDate = new Date(activePlans[0].plan.config.startDate);
-            activePlans[0].plan.config.endDate = new Date(activePlans[0].plan.config.endDate);
-            activePlans[0].plan.days.forEach(day => { day.date = new Date(day.date); });
-          }
-          selectedPlanId = data.id;
-          // Write to new key and remove legacy key
-          localStorage.setItem(STORAGE_ACTIVE_PLANS, JSON.stringify(activePlans));
-          localStorage.removeItem(STORAGE_ACTIVE_PLAN);
+        activePlans = stored.plans;
+        if (activePlans[0].plan) {
+          activePlans[0].plan.config.startDate = new Date(activePlans[0].plan.config.startDate);
+          activePlans[0].plan.config.endDate = new Date(activePlans[0].plan.config.endDate);
+          activePlans[0].plan.days.forEach(day => { day.date = new Date(day.date); });
         }
+        selectedPlanId = activePlans[0].id;
+        // Write to new key and remove legacy key
+        localStorage.setItem(STORAGE_ACTIVE_PLANS, JSON.stringify(activePlans));
+        localStorage.removeItem(LEGACY_ACTIVE_PLAN_KEY);
       }
       // Sync currentReadingPlan / currentPlanId from selected
       const selected = activePlans.find(p => p.id === selectedPlanId);
@@ -910,13 +905,6 @@
     }
   }
 
-  function getPlanDisplayName(config: ReadingPlanConfig): string {
-    if (config.name) return config.name;
-    if (config.ordering === 'harmony') return 'Gospel Harmony';
-    if (config.ordering === 'chronological') return 'Chronological Plan';
-    return 'Custom Plan';
-  }
-
   function getNextChapterForPlan(plan: ReadingPlan): {book: string, chapter: number} | null {
     const todayStr = $todayStore;
     // Try today first
@@ -967,7 +955,7 @@
   async function archivePlan(planId: string) {
     const entry = activePlans.find(p => p.id === planId);
     if (!entry) return;
-    const name = getPlanDisplayName(entry.plan.config);
+    const name = planDisplayName(entry.plan.config);
     const archivedAt = Date.now();
     // Remove from active
     activePlans = activePlans.filter(p => p.id !== planId);
@@ -1574,7 +1562,7 @@
                     class:active={activePlanViewTab === entry.id}
                     on:click={() => selectPlanTab(entry.id)}
                   >
-                    {getPlanDisplayName(entry.plan.config)}
+                    {planDisplayName(entry.plan.config)}
                   </button>
                 {/each}
               </div>
@@ -1594,11 +1582,11 @@
                           type="text"
                           bind:value={planRenameValue}
                           on:keydown={(e) => { if (e.key === 'Enter') renamePlan(entry.id, planRenameValue); if (e.key === 'Escape') { e.preventDefault(); planRenamingId = null; planRenameValue = ''; } }}
-                          on:blur={() => renamePlan(entry.id, planRenameValue || getPlanDisplayName(entry.plan.config))}
+                          on:blur={() => renamePlan(entry.id, planRenameValue || planDisplayName(entry.plan.config))}
                           use:focusAndSelect
                         />
                       {:else}
-                        <span class="plan-name-text">{getPlanDisplayName(entry.plan.config)}</span>
+                        <span class="plan-name-text">{planDisplayName(entry.plan.config)}</span>
                       {/if}
                     </div>
                     <div class="plan-manager-meta">
@@ -1609,7 +1597,7 @@
                         <button class="pm-chapter-link" style="--book-color: {getBookColor(nextCh.book)};{ringVar(getBookColor(nextCh.book))}" on:click={() => { selectPlanTab(entry.id); navigateToChapter(nextCh.book, nextCh.chapter); }}>{normalizeBookName(nextCh.book)} {nextCh.chapter} <ArrowRight size="1em" weight="bold" class="ph-inline" /></button>
                       {/if}
                       {#if planRenamingId !== entry.id}
-                        <button class="pm-rename-btn" on:click={() => { planRenamingId = entry.id; planRenameValue = getPlanDisplayName(entry.plan.config); planDeleteConfirmId = null; }}>Rename</button>
+                        <button class="pm-rename-btn" on:click={() => { planRenamingId = entry.id; planRenameValue = planDisplayName(entry.plan.config); planDeleteConfirmId = null; }}>Rename</button>
                       {/if}
                       {#if planDeleteConfirmId === entry.id}
                         <span class="pm-delete-confirm-msg">Delete this plan?</span>
@@ -1975,7 +1963,7 @@
                   <div class="history-header">
                     <div>
                       <div class="history-title">
-                        {getPlanDisplayName(item.plan.config)}
+                        {planDisplayName(item.plan.config)}
                       </div>
                       <div class="history-date">
                         Completed {planDateText(item.completedAt)}

@@ -24,6 +24,7 @@ import { remindersOn, resyncReminderTimezone } from '../devotionals/reminderSync
 import { getWakeAlarmSettings } from '../../adapters/settings';
 import { markOnPhoneApp } from '../supabase/devotionalReminders';
 import { IS_ANDROID_APP } from '../platform';
+import { syncPhoneSchedule } from '../android/alarms';
 import type { SyncState, SyncTable } from './types';
 
 interface SyncStore {
@@ -413,6 +414,9 @@ class SyncService {
           // quiet (migration 020). A browser notification on the same phone
           // would cut the app's ringing off.
           if (IS_ANDROID_APP) {
+            // The alarm's notification names its reading plan, and the pull
+            // may have brought a renamed or removed one. Sends only on a change.
+            void syncPhoneSchedule();
             const alarmOn = getWakeAlarmSettings().enabled;
             const remindOn = remindersOn();
             if (alarmOn || remindOn) {

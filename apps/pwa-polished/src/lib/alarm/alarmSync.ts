@@ -72,6 +72,7 @@ export async function pushAlarm(settings?: WakeAlarmSettings, fromScreen = false
       source: alarm.source,
       book: alarm.source === 'chapter' ? (alarm.book ?? null) : null,
       chapter: alarm.source === 'chapter' ? (alarm.chapter ?? null) : null,
+      plan_id: alarm.source === 'plan' ? (alarm.planId ?? null) : null,
       ...onPhoneAppFor(fromScreen),
     });
     return { ok: true };
@@ -100,6 +101,9 @@ export async function pullAlarmIfUnset(): Promise<void> {
       source: row.source,
       book: row.book ?? undefined,
       chapter: row.chapter ?? undefined,
+      // A plan id from another device names a plan this account has, so it
+      // arrives here once sync brings the plans; until then it falls back.
+      planId: row.plan_id ?? undefined,
     });
     // The app sets its alarms on the phone, so hand it the adopted one.
     if (IS_ANDROID_APP) void syncPhoneSchedule();

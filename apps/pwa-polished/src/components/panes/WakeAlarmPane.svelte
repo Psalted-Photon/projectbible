@@ -10,6 +10,7 @@
   } from "../../adapters/settings";
   import { pushAlarm, sendTestAlarm } from "../../lib/alarm/alarmSync";
   import { refreshAlarmOpening } from "../../lib/alarm/alarmOpening";
+  import { listPlanChoices, type PlanChoice } from "../../lib/readingPlans";
   import {
     ensurePushSubscription,
     pushSupport,
@@ -38,9 +39,17 @@
   let enabled = false;
   let time = "06:00";
   let days: number[] = [];
-  let source: WakeAlarmSettings["source"] = "continue";
   let book = "Genesis";
   let chapter = 1;
+
+  // The "What to read" menu: "continue", "chapter", "plan:<id>" for each
+  // active plan, "plan:" for an old alarm with no plan to read (the greyed
+  // "No reading plans yet" line), or "plan-gone" for a plan since finished or
+  // removed. Kept as one value because a native select holds one.
+  let choice = "continue";
+  let plans: PlanChoice[] = [];
+  /** The finished or removed plan's id, kept if the alarm is saved unchanged. */
+  let goneId = "";
 
   let saving = false;
   let statusMessage = "";
@@ -82,9 +91,22 @@
     // Stored empty means "every day"; show that as all seven lit so tapping a
     // day removes it instead of narrowing the alarm to only that day.
     days = alarm.days.length === 0 ? [0, 1, 2, 3, 4, 5, 6] : [...alarm.days];
-    source = alarm.source;
     book = alarm.book ?? "Genesis";
     chapter = alarm.chapter ?? 1;
+    plans = listPlanChoices();
+    if (alarm.source !== "plan") {
+      choice = alarm.source;
+    } else if (alarm.planId) {
+      if (plans.some((p) => p.id === alarm.planId)) {
+        choice = `plan:${alarm.planId}`;
+      } else {
+        choice = "plan-gone";
+        goneId = alarm.planId;
+      }
+    } else {
+      // Saved before plans could be chosen: it reads the newest plan, so show that one.
+      choice = plans.length > 0 ? `plan:${plans[plans.length - 1].id}` : "plan:";
+    }
 
     if (IS_ANDROID_APP) {
       void refreshPhone();
@@ -102,6 +124,9 @@
     if (tickTimer) clearInterval(tickTimer);
     if (IS_ANDROID_APP) document.removeEventListener("visibilitychange", handlePhoneReturn);
   });
+
+  $: source = (choice === "continue" || choice === "chapter" ? choice : "plan") as WakeAlarmSettings["source"];
+  $: chosenPlan = choice.startsWith("plan:") ? plans.find((p) => `plan:${p.id}` === choice) : undefined;
 
   $: chapterCount = BIBLE_BOOKS.find((b) => b.name === book)?.chapters ?? 1;
   // Switching to a shorter book must not leave an out-of-range chapter behind.
@@ -229,6 +254,7 @@
       source,
       book: source === "chapter" ? book : undefined,
       chapter: source === "chapter" ? chapter : undefined,
+      planId: chosenPlan?.id ?? (choice === "plan-gone" ? goneId : undefined),
     };
     updateWakeAlarmSettings(alarm);
     // Have the first minute of the reading ready, so Start reading speaks at once.
@@ -421,10 +447,20 @@
   <div class="setting-group">
     <label>
       <span class="label-text">What to read</span>
-      <select bind:value={source}>
+      <select bind:value={choice}>
         <option value="continue">Continue where I left off</option>
         <option value="chapter">A specific chapter</option>
-        <option value="plan">My reading plan's next reading</option>
+        <optgroup label="Reading plans">
+          {#each plans as plan (plan.id)}
+            <option value={`plan:${plan.id}`}>{plan.name}</option>
+          {/each}
+          {#if plans.length === 0}
+            <option value="plan:" disabled>No reading plans yet</option>
+          {/if}
+          {#if goneId}
+            <option value="plan-gone">Plan no longer active</option>
+          {/if}
+        </optgroup>
       </select>
     </label>
 
@@ -441,8 +477,18 @@
           {/each}
         </select>
       </div>
-    {:else if source === "plan"}
-      <p class="hint">If no plan is active, this falls back to where you left off.</p>
+    {:else if chosenPlan}
+      <p class="hint">
+        Reads the day's reading in {chosenPlan.name}. If that plan is finished or
+        removed, this reads from where you left off.
+      </p>
+    {:else if choice === "plan-gone"}
+      <p class="hint hint-bad">
+        The plan this alarm read is no longer active, so it reads from where you
+        left off. Pick another plan above.
+      </p>
+    {:else if choice === "plan:"}
+      <p class="hint">No reading plans yet, so this reads from where you left off.</p>
     {/if}
   </div>
 

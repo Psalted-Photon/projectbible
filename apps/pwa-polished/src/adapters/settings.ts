@@ -58,10 +58,15 @@ export interface WakeAlarmSettings {
   enabled: boolean;
   time: string;      // 'HH:MM', 24-hour, in the user's timezone
   days: number[];    // 0=Sunday … 6=Saturday; empty means every day
-  /** What to read: pick up where you left off, a fixed chapter, or the plan's next reading. */
+  /** What to read: pick up where you left off, a fixed chapter, or a reading plan's day. */
   source: 'continue' | 'chapter' | 'plan';
   book?: string;     // only when source === 'chapter'
   chapter?: number;  // only when source === 'chapter'
+  /**
+   * Only when source === 'plan': which plan (lib/readingPlans.ts). Alarms
+   * saved before plans could be chosen have none and read the newest plan.
+   */
+  planId?: string;
 }
 
 /**
@@ -749,6 +754,7 @@ export function getWakeAlarmSettings(): WakeAlarmSettings {
     source: s?.source ?? 'continue',
     book: s?.book,
     chapter: s?.chapter,
+    planId: s?.planId,
   };
 }
 

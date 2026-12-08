@@ -17,6 +17,8 @@ export interface WakeAlarmRow {
   source: 'continue' | 'chapter' | 'plan';
   book: string | null;
   chapter: number | null;
+  /** Which reading plan, when source is 'plan'; null reads the newest (migration 021). */
+  plan_id: string | null;
   last_fired_on: string | null;
   /** Set in the Android app, which rings it itself; the sender skips it (migration 020). */
   on_phone_app: boolean;
