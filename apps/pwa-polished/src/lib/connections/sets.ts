@@ -23,7 +23,7 @@
 
 import { BIBLE_BOOKS } from '../bibleData';
 import { BOOK_MAP } from '../parseRefString';
-import { otQuotesForChapter, type OtQuoteGrade } from '../otQuotesIndex';
+import { otQuotesForChapter, isGospelBook, type OtQuoteGrade } from '../otQuotesIndex';
 import { parallelGroups } from '../parallelIndex';
 import { HIGHLIGHT_CATEGORIES, HIGHLIGHT_PALETTE, categoryKeyFor, categoryMeaning } from '../highlightCategories';
 import { syncedUserDataStore } from '../../adapters/SyncedUserDataStore';
@@ -227,6 +227,8 @@ function otQuoteSpans(grade: OtQuoteGrade): Span[] {
         const here = spanOfRef(book.name, chapter, verse);
         if (here) spans.push(here);
         for (const ref of entry.refs) {
+          // Luke 10:7 rides along on 1 Tim 5:18's card but is not an Old Testament passage.
+          if (isGospelBook(ref.book)) continue;
           const there = spanOfRef(ref.book, ref.chapter, ref.verse, ref.endVerse ?? ref.verse);
           if (there) spans.push(there);
         }

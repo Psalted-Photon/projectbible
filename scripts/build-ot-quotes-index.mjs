@@ -48,6 +48,7 @@ const isOldTestament = (book) => {
   const i = BOOK_ORDER.indexOf(book);
   return i >= 0 && i < FIRST_NT_INDEX;
 };
+const isGospel = (book) => ['Matthew', 'Mark', 'Luke', 'John'].includes(book);
 
 function chapterLength(book, chapter) {
   const counts = VERSE_COUNTS[book];
@@ -449,8 +450,10 @@ function main() {
 
         // A New Testament target is a cross-reference between two NT books, not
         // an Old Testament quotation. Dropped for the same reason as the OT
-        // anchors above.
-        if (!isOldTestament(parsed.book)) {
+        // anchors above — except a Gospel quoted outright: 1 Timothy 5:18 quotes
+        // Deuteronomy 25:4 and then Jesus' own words from Luke 10:7, and the card
+        // shows both. An allusion to a Gospel (Romans 7:22 → John 6:45) is not.
+        if (!isOldTestament(parsed.book) && !(isGospel(parsed.book) && grade === 'quote')) {
           stats.skippedNonOtTarget++;
           continue;
         }
@@ -505,9 +508,17 @@ function main() {
   );
 
   for (const entry of sorted) {
+    // The mark says there is an Old Testament quotation here, so a Gospel
+    // reference only ever rides along with one.
+    if (entry.refs.every((ref) => isGospel(ref.book))) continue;
     const lxx = [];
 
     for (const ref of entry.refs) {
+      // A Gospel passage has no Septuagint; the card shows it in your translation.
+      if (isGospel(ref.book)) {
+        lxx.push(null);
+        continue;
+      }
       let target;
       if (ref.book === 'Psalms') {
         const mapped = mtToLxxPsalm(ref.chapter, ref.verse);

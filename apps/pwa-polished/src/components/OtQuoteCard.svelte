@@ -24,7 +24,7 @@
   import { createEventDispatcher } from 'svelte';
   import { ArrowRight } from 'phosphor-svelte';
   import { fadeAway, grow } from '../lib/motion';
-  import { formatOtRef, formatOtVerses, type OtQuoteEntry, type OtQuoteRef } from '../lib/otQuotesIndex';
+  import { formatOtRef, formatOtVerses, isGospelBook, type OtQuoteEntry, type OtQuoteRef } from '../lib/otQuotesIndex';
   import { mtToLxxPsalm } from '../lib/lxxPsalms';
   import { getBookColor, bookInk, inkStyle } from '../lib/bibleData';
   import { OT_CARD_GAP, OT_CARD_MAX_HEIGHT } from '../lib/otCardMetrics';
@@ -83,6 +83,9 @@
 
   $: activeRef = entry.refs[refIndex];
   $: hasLxx = !!entry.lxx[refIndex];
+  // A Gospel passage (1 Tim 5:18 → Luke 10:7) shows in your own translation, so
+  // it has no Septuagint button and no Septuagint to be missing.
+  $: gospel = isGospelBook(activeRef?.book);
 
   /**
    * A reference as the Septuagint numbers it, where there is a Septuagint.
@@ -266,7 +269,7 @@
            would be the wrong words presented as the right ones, which is the
            one failure this card exists to prevent. LXX Jeremiah is ordered
            differently and lxx2012 does not carry every chapter. -->
-      <p class="ot-note">No Septuagint text for this passage</p>
+      <p class="ot-note">{gospel ? 'Could not load this passage' : 'No Septuagint text for this passage'}</p>
     {:else}
       <p class="ot-verse">{@html text}</p>
     {/if}
@@ -277,7 +280,7 @@
        bottom; two halves of one idea at opposite corners of a small card. Read
        together — "Septuagint →" — the label says both what you are looking at
        and where the button goes, and the top right is left bare. -->
-  {#if !busy && (!unavailable || yoursLabel)}
+  {#if !busy && (yoursLabel || (!unavailable && !gospel))}
     <div class="ot-foot">
       <!-- Your own translation sits to the left so Septuagint keeps its corner.
            It goes by the English number (Psalm 41:9, the "in English Bibles"
@@ -293,7 +296,7 @@
           <ArrowRight size={12} weight="bold" />
         </button>
       {/if}
-      {#if !unavailable}
+      {#if !unavailable && !gospel}
         <button
           class="ot-goto"
           title={hasLxx ? 'Read it in the Septuagint' : 'Go to the passage'}

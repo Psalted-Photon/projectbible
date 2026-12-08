@@ -102,6 +102,7 @@
   import TranslationCompareCard from "./TranslationCompareCard.svelte";
   import {
     otQuotesForChapter,
+    isGospelBook,
     type OtQuoteEntry,
   } from "../lib/otQuotesIndex";
   import { OT_CARD_GAP, OT_CARD_MAX_HEIGHT } from "../lib/otCardMetrics";
@@ -1718,7 +1719,14 @@
   async function loadOtQuoteRef(index: number) {
     const hit = otQuoteHit;
     if (!hit) return;
-    const target = hit.entry.lxx[index];
+    const ref = hit.entry.refs[index];
+    const gospel = isGospelBook(ref?.book);
+    const target = gospel ? ref : hit.entry.lxx[index];
+    // A Gospel passage has no Septuagint: its words come from the translation
+    // its button goes to, so the card and the page say the same thing.
+    const from = gospel
+      ? (otQuoteLandsIn(hit.book, ref.book, currentTranslation, $availableTranslations) ?? currentTranslation)
+      : 'lxx2012';
 
     const ticket = ++otQuoteFetchTicket;
     otQuoteRefIndex = index;
@@ -1736,7 +1744,7 @@
 
     otQuoteBusy = true;
     try {
-      const text = await textStore.getVerse('lxx2012', target.book, target.chapter, target.verse);
+      const text = await textStore.getVerse(from, target.book, target.chapter, target.verse);
       if (ticket !== otQuoteFetchTicket) return; // a newer tap owns the card
       // Preview rendering is not optional here: lxx2012 carries its own inline
       // cross-references, and LXX Psalm 103:4 literally stores "+ 103:4 Heb
@@ -1893,7 +1901,8 @@
     if (!toBook) return null;
     const landIn = windowId ? current : translationForJump(current, fromBook, toBook, installed);
     if (landIn.toLowerCase() === 'lxx2012') return null;
-    if (getTranslationScope(landIn) === 'nt-only') return null;
+    // A Gospel passage (1 Tim 5:18 → Luke 10:7) has a page in a New Testament-only text.
+    if (getTranslationScope(landIn) === 'nt-only' && !isGospelBook(toBook)) return null;
     return landIn;
   }
 

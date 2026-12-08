@@ -100,6 +100,15 @@ export function otQuoteForVerse(
   return entryIndex === undefined ? null : (index.entries[entryIndex] ?? null);
 }
 
+/**
+ * A Gospel passage riding along with the Old Testament ones — 1 Timothy 5:18
+ * quotes Deuteronomy 25:4 and then Jesus' words from Luke 10:7. It has no
+ * Septuagint, so the card shows it in the translation you read in.
+ */
+export function isGospelBook(book: string | undefined): boolean {
+  return !!book && ['Matthew', 'Mark', 'Luke', 'John'].includes(book);
+}
+
 /** "104:4", or "40:6-8" for a range — the reference without its book. */
 export function formatOtVerses(ref: OtQuoteRef): string {
   const range = ref.endVerse && ref.endVerse !== ref.verse ? `-${ref.endVerse}` : '';
