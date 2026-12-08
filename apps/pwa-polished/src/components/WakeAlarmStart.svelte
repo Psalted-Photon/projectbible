@@ -12,6 +12,12 @@
    * here while the screen waits when nothing fitting was saved. "Ready" shows
    * only once that opening really exists. The voice starts loading the moment
    * the screen opens, so the part after the opening is ready sooner.
+   *
+   * An alarm set to a reading plan reads that plan's whole day, the one the
+   * plan card calls today. Its playlist is built as the screen opens, because
+   * Start reading has to hand it to the engine straight from the tap; it plays
+   * the way the plan card's Play button does, ticking each passage off as it's
+   * heard and stopping at the end of the day.
    */
   import { onDestroy } from "svelte";
   import { SpeakerHigh } from "phosphor-svelte";
@@ -20,7 +26,8 @@
   import { wakeAlarmStartOpen } from "../stores/wakeAlarmStore";
   import { continuousPlay } from "../stores/audioStore";
   import { startReading, makeOpening, openingReady } from "../lib/tts/readingEngine";
-  import { resolveAlarmPassage, type AlarmPassage } from "../lib/alarm/resolvePassage";
+  import { playPlanPlaylist, goToPlanStart } from "../lib/tts/planPlaylist";
+  import { resolveAlarmPassage, openingPassage, type AlarmPassage } from "../lib/alarm/resolvePassage";
   import { synthesizeSpeech, isVoiceInstalled, isTtsSupported } from "../adapters/tts";
   import { getTtsSettings } from "../adapters/settings";
 
@@ -59,12 +66,17 @@
 
   function opened() {
     const id = ++openCount;
-    passage = resolveAlarmPassage();
+    passage = null;
     updateClock();
     if (clockTimer) clearInterval(clockTimer);
     clockTimer = setInterval(updateClock, 20_000);
     warm = "idle";
-    void prepare(id);
+    // A plan's day is looked up in its progress, so this takes a moment.
+    void resolveAlarmPassage().then((found) => {
+      if (id !== openCount) return;
+      passage = found;
+      void prepare(id);
+    });
   }
 
   function closed() {
@@ -80,7 +92,7 @@
   /** Have an opening ready for the press: the saved one, or one made now. */
   async function prepare(id: number) {
     if (!passage || !isTtsSupported()) return;
-    const { book, chapter } = passage;
+    const first = openingPassage(passage);
     const translation = $navigationStore.translation;
     const voiceId = getTtsSettings().voiceId;
     const current = () => id === openCount;
@@ -94,13 +106,13 @@
       // The audio is thrown away; loading the model is the point.
       void synthesizeSpeech("Good morning.", voiceId).catch(() => {});
 
-      if (await openingReady(translation, book, chapter)) {
+      if (await openingReady(translation, first)) {
         if (current()) warm = "ready";
         return;
       }
       if (!current()) return;
       warm = "warming";
-      const made = await makeOpening(translation, book, chapter, LIVE_OPENING_SECONDS);
+      const made = await makeOpening(translation, first, LIVE_OPENING_SECONDS);
       if (current()) warm = made ? "ready" : "idle";
     } catch {
       // Pressing still works; it just starts the ordinary way.
@@ -110,6 +122,14 @@
 
   function start() {
     if (!passage) return;
+
+    // The plan's whole day, ticked off as it's heard. It goes to the engine
+    // inside the tap, the same as below.
+    if (passage.playlist) {
+      playPlanPlaylist(passage.playlist);
+      close();
+      return;
+    }
 
     // Keep rolling into the next chapter rather than stopping after one.
     continuousPlay.set(true);
@@ -123,7 +143,9 @@
   }
 
   function openWithoutReading() {
-    if (passage) {
+    if (passage?.playlist) {
+      goToPlanStart(passage.playlist);
+    } else if (passage) {
       navigationStore.navigateTo($navigationStore.translation, passage.book, passage.chapter);
       navigationStore.setLinkHighlight(passage.book, passage.chapter, 1);
     }
@@ -142,7 +164,7 @@
       <h1>{greeting}</h1>
 
       {#if passage}
-        <p class="passage">{passage.label}</p>
+        <p class="passage" class:long={passage.label.length > 16}>{passage.label}</p>
         <p class="because">{passage.because}</p>
 
         <button class="start-btn" on:click={start}>
@@ -220,6 +242,12 @@
     text-wrap: balance;
   }
 
+  /* A plan day's list of chapters. */
+  .passage.long {
+    font-size: 1.7rem;
+    line-height: 1.25;
+  }
+
   .because {
     font-size: 0.9rem;
     color: #7a7a90;
@@ -290,6 +318,7 @@
   @media (max-height: 560px) {
     h1 { font-size: 1.5rem; margin-bottom: 1.2rem; }
     .passage { font-size: 2rem; }
+    .passage.long { font-size: 1.4rem; }
     .because { margin-bottom: 1.5rem; }
     .start-btn { padding: 1.1rem 1.6rem; }
   }

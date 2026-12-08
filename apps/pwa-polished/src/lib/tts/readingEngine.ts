@@ -1315,7 +1315,8 @@ function finish(): void {
 // a head start, then speak. The opening is the first minute or so of a
 // chapter made ahead of time and kept on the device (savedOpening.ts). A start
 // whose first lines are exactly the saved ones plays it at once and builds on
-// from the line after it while it plays.
+// from the line after it while it plays. A plan day's opening is made from its
+// first passage, which on a Gospel Harmony day can start partway into a chapter.
 
 /**
  * How much the saved opening holds. Long enough for a cold voice to load and
@@ -1351,34 +1352,35 @@ export function cancelOpening(): void {
   openingInFlight = null;
 }
 
-/** Whether a saved opening fits this chapter as Read Aloud would read it now. */
-export async function openingReady(tr: string, book: string, chapter: number): Promise<boolean> {
+/** Whether a saved opening fits this passage as Read Aloud would start it now. */
+export async function openingReady(tr: string, passage: Passage): Promise<boolean> {
   try {
     const saved = await readSavedOpening();
     if (!saved) return false;
-    const utterances = await loadChapterUtterances(book, chapter, 'opening', null, 0, tr);
-    return openingFits(saved, tr, book, chapter, getTtsSettings().voiceId, utterances);
+    const utterances = await loadChapterUtterances(passage.book, passage.chapter, 'opening', passageRange(passage), 0, tr);
+    return openingFits(saved, tr, passage.book, passage.chapter, getTtsSettings().voiceId, utterances);
   } catch {
     return false;
   }
 }
 
 /**
- * Make and save the opening of a chapter, the same lines, announcement and
- * voice a real start would use. Does nothing when the saved one already fits,
- * and stands aside while Read Aloud is on. True once a fitting opening is saved.
- * A second call for the same chapter while one is being made shares it.
+ * Make and save the opening of a passage (a whole chapter, or a plan day's
+ * first passage), the same lines, announcement and voice a real start would
+ * use. Does nothing when the saved one already fits, and stands aside while
+ * Read Aloud is on. True once a fitting opening is saved. A second call for
+ * the same passage while one is being made shares it.
  */
 export function makeOpening(
   tr: string,
-  book: string,
-  chapter: number,
+  passage: Passage,
   targetSeconds = OPENING_SECONDS
 ): Promise<boolean> {
-  const key = JSON.stringify([tr, book, chapter]);
+  const range = passageRange(passage);
+  const key = JSON.stringify([tr, passage.book, passage.chapter, range]);
   if (openingInFlight?.key === key) return openingInFlight.promise;
   const gen = ++openingGen;
-  const promise: Promise<boolean> = buildOpening(gen, tr, book, chapter, targetSeconds).finally(() => {
+  const promise: Promise<boolean> = buildOpening(gen, tr, passage.book, passage.chapter, range, targetSeconds).finally(() => {
     if (openingInFlight?.promise === promise) openingInFlight = null;
   });
   openingInFlight = { key, promise };
@@ -1390,6 +1392,7 @@ async function buildOpening(
   tr: string,
   book: string,
   chapter: number,
+  range: VerseRange | null,
   targetSeconds: number
 ): Promise<boolean> {
   const stale = () => gen !== openingGen || get(isReadingActive);
@@ -1397,7 +1400,7 @@ async function buildOpening(
     if (stale()) return false;
     const voice = getTtsSettings().voiceId;
     if (!(await isVoiceInstalled(voice))) return false;
-    const utterances = await loadChapterUtterances(book, chapter, 'opening', null, 0, tr);
+    const utterances = await loadChapterUtterances(book, chapter, 'opening', range, 0, tr);
     if (utterances.length === 0 || stale()) return false;
 
     const saved = await readSavedOpening();
@@ -1452,7 +1455,8 @@ async function buildOpening(
       seconds: pcmSeconds(pieces, rate),
       madeAt: Date.now(),
     });
-    console.log(`🔊 Saved opening for ${book} ${chapter}: ${lines.length} lines, ${seconds.toFixed(0)} s`);
+    const from = range ? `:${range.startVerse}` : '';
+    console.log(`🔊 Saved opening for ${book} ${chapter}${from}: ${lines.length} lines, ${seconds.toFixed(0)} s`);
     return true;
   } catch (err) {
     console.warn('[Opening] could not make the saved opening:', err);
@@ -1629,6 +1633,12 @@ export async function startReadingPlaylist(
     }
     if (gen !== generation) return;
 
+    // Made ahead of time for an alarm set to a reading plan: used only when its
+    // lines are exactly the ones the first passage starts with.
+    const saved = await readSavedOpening();
+    if (gen !== generation) return;
+    const opening = saved && openingFits(saved, translationId, first.book, first.chapter, voiceId, utterances) ? saved : null;
+
     queue = utterances;
     renderCursor = 0;
     segments = [];
@@ -1640,10 +1650,16 @@ export async function startReadingPlaylist(
     // queue before the first passage is actually in it.
     playlist = [...rest];
     lastVerseKey = '';
+    if (opening) useOpening(opening, utterances);
     recomputeChapterOffsets(0);
     refreshChapterInfo(0, null);
 
-    await buildHeadStart(gen);
+    if (opening) {
+      console.log(`🔊 Read Aloud starting the plan from the saved opening (${opening.seconds.toFixed(0)} s)`);
+      kickFiller();
+    } else {
+      await buildHeadStart(gen);
+    }
     if (gen !== generation) return;
 
     await playSegment(gen);

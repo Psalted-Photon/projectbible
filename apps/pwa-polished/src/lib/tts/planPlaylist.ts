@@ -88,6 +88,19 @@ function pickTodayDay(plan: any, progress: Map<number, boolean>, todayStr: strin
 }
 
 /**
+ * The day the plan cards would call "today" in one plan on the date given, or
+ * null when there is none (caught up, and that date is not a reading day).
+ * The Auto-Read Alarm picks its reading with this, for the plan it is set to
+ * and the morning it rings.
+ */
+export async function pickPlanDay(planId: string, plan: any, at: Date = new Date()): Promise<any | null> {
+  if (!Array.isArray(plan?.days) || plan.days.length === 0) return null;
+  const entries = await readingProgressStore.getProgressForPlan(planId);
+  const completed = new Map<number, boolean>(entries.map((e) => [e.dayNumber, !!e.completed]));
+  return pickTodayDay(plan, completed, localDateStr(at));
+}
+
+/**
  * Build today's playlist, or null when there is nothing to play.
  *
  * For callers with no day in hand — the plan is found in storage and the day
@@ -96,14 +109,7 @@ function pickTodayDay(plan: any, progress: Map<number, boolean>, todayStr: strin
 export async function getTodayPlaylist(): Promise<PlanPlaylist | null> {
   const active = loadActivePlan();
   if (!active?.plan?.days?.length) return null;
-
-  const entries = await readingProgressStore.getProgressForPlan(active.id);
-  const completed = new Map<number, boolean>(entries.map((e) => [e.dayNumber, !!e.completed]));
-
-  const todayStr = localDateStr(new Date());
-  const day = pickTodayDay(active.plan, completed, todayStr);
-  if (!day) return null;
-
+  const day = await pickPlanDay(active.id, active.plan);
   return buildPlaylistForDay(active.id, day);
 }
 

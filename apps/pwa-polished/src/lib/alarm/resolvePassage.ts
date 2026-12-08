@@ -6,21 +6,33 @@
  * 6am instead of being frozen at whatever the server knew when it sent.
  */
 
-import { planDayDateStr } from '@projectbible/core';
 import { get } from 'svelte/store';
 import { navigationStore } from '../../stores/navigationStore';
-import { localDateStr } from '../../stores/clockStore';
 import { getWakeAlarmSettings } from '../../adapters/settings';
 import { BIBLE_BOOKS } from '../bibleData';
 import { findAlarmPlan, planDisplayName } from '../readingPlans';
+import { pickPlanDay, buildPlaylistForDay, type PlanPlaylist } from '../tts/planPlaylist';
+import type { Passage } from '../tts/readingEngine';
 
 export interface AlarmPassage {
+  /** Where reading starts: the chapter, or the plan day's first passage. */
   book: string;
   chapter: number;
-  /** 'Genesis 1' — for the start screen heading. */
+  /** 'Genesis 1', or a plan day's whole list — for the start screen heading. */
   label: string;
   /** Why this passage, in the user's terms. */
   because: string;
+  /** A plan day: every passage, played through and ticked off as it's heard. */
+  playlist?: PlanPlaylist;
+}
+
+/**
+ * The passage Start reading begins with, which is what the saved opening has
+ * to match: a plan day's first passage (part of a chapter, on a Gospel Harmony
+ * day), otherwise the whole chapter.
+ */
+export function openingPassage(passage: AlarmPassage): Passage {
+  return passage.playlist?.passages[0] ?? { book: passage.book, chapter: passage.chapter };
 }
 
 /** Where the reader was last left. Restored from localStorage at boot. */
@@ -37,26 +49,44 @@ function currentPosition(): AlarmPassage {
 }
 
 /**
- * The first chapter of a day's reading in the alarm's plan (the newest plan
- * for an alarm saved before plans could be chosen). Returns null when that
- * plan is finished or removed, or that day is not a reading day.
+ * A plan day's passages in a line: runs of chapters joined ("Genesis 1–3,
+ * Matthew 1"), and a Gospel Harmony day by its passage names, once each.
  */
-function planPassage(at: Date, planId: string | undefined): AlarmPassage | null {
+function dayLabel(playlist: PlanPlaylist): string {
+  if (playlist.planType === 'harmony') {
+    return [...new Set(playlist.harmonyRefs.map((r) => r.label))].join(', ');
+  }
+  const runs: Array<{ book: string; from: number; to: number }> = [];
+  for (const { book, chapter } of playlist.chapters) {
+    const last = runs[runs.length - 1];
+    if (last && last.book === book && chapter === last.to + 1) last.to = chapter;
+    else runs.push({ book, from: chapter, to: chapter });
+  }
+  return runs.map((r) => (r.from === r.to ? `${r.book} ${r.from}` : `${r.book} ${r.from}–${r.to}`)).join(', ');
+}
+
+/**
+ * The day the plan card would call "today" in the alarm's plan (the newest
+ * plan for an alarm saved before plans could be chosen), on the ring day: the
+ * oldest day that is due and not done, else that date's own day. Catch-up
+ * chapters and Gospel Harmony passages come with it. Null when the plan is
+ * finished or removed, or there is nothing to read that day.
+ */
+async function planPassage(at: Date, planId: string | undefined): Promise<AlarmPassage | null> {
   try {
     const data = findAlarmPlan(planId);
-    const days = data?.plan?.days;
-    if (!Array.isArray(days)) return null;
-
-    const date = localDateStr(at);
-    const day = days.find((d: any) => planDayDateStr(d.date) === date);
-    const first = day?.chapters?.[0];
-    if (!first?.book || !first?.chapter) return null;
+    if (!data) return null;
+    const day = await pickPlanDay(data.id, data.plan, at);
+    const playlist = await buildPlaylistForDay(data.id, day);
+    const first = playlist?.passages[0];
+    if (!playlist || !first) return null;
 
     return {
       book: first.book,
       chapter: first.chapter,
-      label: `${first.book} ${first.chapter}`,
-      because: `today's reading in ${planDisplayName(data?.plan?.config)}`,
+      label: dayLabel(playlist),
+      because: `today's reading in ${planDisplayName(data.plan?.config)}`,
+      playlist,
     };
   } catch {
     return null;
@@ -78,7 +108,7 @@ function clamp(passage: AlarmPassage): AlarmPassage {
  * something — a broken plan or a missing setting falls back to the current
  * position rather than leaving the start screen with nothing to offer.
  */
-export function resolveAlarmPassage(at: Date = new Date()): AlarmPassage {
+export async function resolveAlarmPassage(at: Date = new Date()): Promise<AlarmPassage> {
   const alarm = getWakeAlarmSettings();
 
   if (alarm.source === 'chapter' && alarm.book) {
@@ -91,8 +121,9 @@ export function resolveAlarmPassage(at: Date = new Date()): AlarmPassage {
   }
 
   if (alarm.source === 'plan') {
-    const fromPlan = planPassage(at, alarm.planId);
-    if (fromPlan) return clamp(fromPlan);
+    // Not clamped: the plan's own passages, played as the plan card plays them.
+    const fromPlan = await planPassage(at, alarm.planId);
+    if (fromPlan) return fromPlan;
     // The chosen plan is finished or removed: say so rather than look like a rest day.
     if (alarm.planId && !findAlarmPlan(alarm.planId)) {
       return clamp({ ...currentPosition(), because: "where you left off — your alarm's plan is no longer active" });

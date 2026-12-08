@@ -4,7 +4,8 @@
  *
  * Made when the alarm is saved, and again while the app is open and settled
  * if what the next ring would read has changed: a new chapter for "where you
- * left off" (once you stop on it), another translation, or Read Aloud ending.
+ * left off" (once you stop on it), another translation, or Read Aloud ending
+ * (a plan day heard through moves the plan on to its next day).
  * Nothing is made when the saved one still fits, so a check costs little.
  *
  * Never on leaving the app: the phone freezes a page that has just gone to
@@ -20,7 +21,7 @@ import { getWakeAlarmSettings, getEffectiveTimezone } from '../../adapters/setti
 import { isTtsSupported } from '../../adapters/tts';
 import { makeOpening, cancelOpening, isReadingActive } from '../tts/readingEngine';
 import { minutesUntilAlarm } from './alarmSchedule';
-import { resolveAlarmPassage } from './resolvePassage';
+import { resolveAlarmPassage, openingPassage } from './resolvePassage';
 
 /** Make or refresh the saved opening for the next ring, when the alarm is on. */
 export async function refreshAlarmOpening(): Promise<void> {
@@ -30,8 +31,9 @@ export async function refreshAlarmOpening(): Promise<void> {
     const minutes = minutesUntilAlarm(alarm.time, alarm.days, getEffectiveTimezone());
     if (minutes === null) return;
     const ring = new Date(Date.now() + minutes * 60_000);
-    const passage = resolveAlarmPassage(ring);
-    await makeOpening(get(navigationStore).translation, passage.book, passage.chapter);
+    // For a reading plan, the first passage of the day that morning would read.
+    const passage = await resolveAlarmPassage(ring);
+    await makeOpening(get(navigationStore).translation, openingPassage(passage));
   } catch (err) {
     console.warn('[Opening] refresh failed:', err);
   }
