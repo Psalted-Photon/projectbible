@@ -296,6 +296,8 @@ const WEB_ONLY_FILES = [
   'reset.html',
   // Artwork the sign-in emails load from irisbible.com.
   'email',
+  // How to put the app on an iPhone.
+  'iphone',
   // The Android download page and the version file the app reads from
   // irisbible.com (native/publish-android.mjs writes it).
   'android',
@@ -419,12 +421,15 @@ return {
         //   android/          the Android app's download page and the version
         //                     file it reads. Both change with every release,
         //                     so they must always come fresh from the site.
+        //   iphone/           how to put the app on an iPhone. Read before the
+        //                     app is installed, so nobody needs it offline.
         globIgnores: [
           '**/tts/**',
           '**/voice-lab.html',
           '**/reset.html',
           '**/email/**',
           '**/android/**',
+          '**/iphone/**',
           '**/familytree.html',
           '**/family-tree-data.json',
           '**/gem-lab.html',
@@ -449,6 +454,7 @@ return {
           /^\/voice-lab\.html$/,
           /^\/reset\.html$/,
           /^\/android(\/|$)/,
+          /^\/iphone(\/|$)/,
           /^\/familytree\.html$/,
           /^\/gem-lab\.html$/,
           /^\/tree-motion-lab\.html$/,

@@ -17,6 +17,10 @@
     {
       "source": "/android",
       "destination": "/android/index.html"
+    },
+    {
+      "source": "/iphone",
+      "destination": "/iphone/index.html"
     }
   ],
   "headers": [
