@@ -1,12 +1,12 @@
 {
-  "versionCode": 492414,
-  "versionName": "2026.12.8.2",
-  "published": "2026-12-08",
-  "notes": "The Auto-Read Alarm can read any of your reading plans. Pick one under What to read, and it reads that plan's whole day, checking off each chapter as you hear it.",
+  "versionCode": 516868,
+  "versionName": "2026.12.25",
+  "published": "2026-12-25",
+  "notes": "Reading Plans are all new. See your whole plan in color, start M'Cheyne or build your own with even days, time your reading speed, and catch up four ways. Plans you already have are still here, with your progress.",
   "apk": {
-    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2026.12.8.2/irisBible-2026.12.8.2.apk",
-    "bytes": 987377224,
-    "sha256": "160e76cd950834cfdfb028a40e91c103a07f22c0e4fb89864a3d3d654340db83"
+    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2026.12.25/irisBible-2026.12.25.apk",
+    "bytes": 987414748,
+    "sha256": "39893d2a3b84d02deaf59981fc85e73b9f481c12b0a784b2d6169722ccdfc94a"
   },
   "minAndroid": "7.0"
 }
