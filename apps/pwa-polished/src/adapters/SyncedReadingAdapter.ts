@@ -10,8 +10,8 @@
  */
 
 import { generateReadingPlan, planDayDateStr } from '@projectbible/core';
-import { readingProgressStore, registerProgressSyncHook } from '../stores/ReadingProgressStore';
-import type { ReadingProgressEntry } from '../stores/ReadingProgressStore';
+import { newerPassage, readingProgressStore, registerProgressSyncHook } from '../stores/ReadingProgressStore';
+import type { HarmonySectionProgress, ReadingProgressEntry } from '../stores/ReadingProgressStore';
 import { syncQueue } from '../lib/sync/SyncQueueService';
 import type { SyncOperation } from '../lib/sync/types';
 
@@ -74,6 +74,15 @@ export function planUploadOp(id: string, plan: any, archivedAt?: number): SyncOp
       updated_at:   new Date().toISOString(),          // TIMESTAMPTZ
     },
   };
+}
+
+/**
+ * When a plan's days last changed, by catching up. 0 for a plan that has never
+ * been changed since it was made by the older app. Read out of the text, so a
+ * year of days isn't parsed on every pull just to compare one number.
+ */
+function revisedAt(planData: unknown): number {
+  return typeof planData === 'string' ? Number(planData.match(/"revised":(\d+)/)?.[1] ?? 0) : 0;
 }
 
 /** Parse a plan_data payload back into a live plan object for this device. */
@@ -149,6 +158,10 @@ export async function applyRemoteReadingPlans(rows: any[]): Promise<void> {
   const archivedRows = rows.filter(r => r.status === 'archived' || r.status === 'completed');
   // Rows with status === 'deleted' or anything else are skipped entirely
 
+  // Asked for before the plans are read: nothing below waits, so a plan made or
+  // caught up while this runs can't be written over with the list from before it.
+  const pendingIds = await syncQueue.getPendingIdsFor('reading_plans');
+
   // ── Active plans: restore ALL active rows ──────────────────────────────────
   const currentPlansRaw = localStorage.getItem(STORAGE_ACTIVE_PLANS);
   let currentPlans: Array<{id: string, plan: any}> = currentPlansRaw ? JSON.parse(currentPlansRaw) : [];
@@ -159,7 +172,6 @@ export async function applyRemoteReadingPlans(rows: any[]): Promise<void> {
   // Remove any local plans the server no longer has as active (deleted/archived
   // remotely) — but never one whose creation is still waiting in the upload
   // queue, or a freshly-made plan would vanish before it ever reached Supabase.
-  const pendingIds = await syncQueue.getPendingIdsFor('reading_plans');
   const before = currentPlans.length;
   currentPlans = currentPlans.filter(e => remoteActiveIds.has(e.id) || pendingIds.has(e.id));
   let changed = currentPlans.length !== before;
@@ -173,8 +185,25 @@ export async function applyRemoteReadingPlans(rows: any[]): Promise<void> {
         changed = true;
         console.log('[SyncedReading] Updated name for reading plan:', row.id, '->', row.name);
       }
+      // Catching up moves a plan's days. The newest arrangement wins: take
+      // theirs if it's newer, send ours if a device with older days wrote over it.
+      const ours = existing.plan?.maker?.revised ?? 0;
+      const theirs = revisedAt(row.plan_data);
+      if (theirs > ours) {
+        const plan = parsePlanData(row.plan_data);
+        if (plan) {
+          plan.config.name = existing.plan.config.name;
+          existing.plan = plan;
+          changed = true;
+        }
+      } else if (ours > theirs && !pendingIds.has(row.id)) {
+        void syncQueue.enqueue(planUploadOp(row.id, existing.plan));
+      }
       continue;
     }
+    // Not here, with a change still waiting to upload: it was just archived or
+    // deleted on this device, and the server hasn't heard yet.
+    if (pendingIds.has(row.id)) continue;
     // Plan is new locally — restore it from the server. Prefer the exact
     // day-by-day schedule (plan_data); regenerating from config re-rolls any
     // shuffle/randomization and lands checkmarks on different chapters.
@@ -343,8 +372,24 @@ function needsPush(local: ReadingProgressEntry, remote: any | undefined): boolea
       if (!keys.has(`${ch.book}::${ch.chapter}::${a.timestamp}::${a.type}`)) return true;
     }
   }
-  if ((local.harmonySections?.length ?? 0) > 0 && !remote.harmony_sections) return true;
-  return false;
+  if (!local.harmonySections?.length) return false;
+  if (!remote.harmony_sections) return true;
+  // The cloud keeps the last row it was sent, so a tick made while another
+  // device was writing can be missing from it.
+  try {
+    const sections: HarmonySectionProgress[] = typeof remote.harmony_sections === 'string'
+      ? JSON.parse(remote.harmony_sections)
+      : remote.harmony_sections;
+    return local.harmonySections.some((mine) => {
+      const theirs = sections.find((s) => String(s.sectionId) === String(mine.sectionId));
+      return mine.passages.some((passage) => {
+        const other = theirs?.passages.find((p) => p.label === passage.label);
+        return other ? newerPassage(passage, other) : passage.completed;
+      });
+    });
+  } catch {
+    return true;
+  }
 }
 
 /**

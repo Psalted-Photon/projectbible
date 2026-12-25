@@ -13,8 +13,7 @@
  */
 
 import { readingPosition, readingState, readingFinished, type ReadingPosition } from './readingEngine';
-import { readingProgressStore } from '../../stores/ReadingProgressStore';
-import { bumpReadingProgressVersion } from '../../stores/readingProgressVersionStore';
+import { tickReadings } from '../planMaker/appPlans';
 import type { PlanPlaylist } from './planPlaylist';
 
 /** The run being followed, or null when playback is not a plan run. */
@@ -57,55 +56,20 @@ export function beginPlanRun(playlist: PlanPlaylist): void {
 }
 
 /**
- * Mark one passage read.
- *
- * A harmony passage that was split across chapters shares its label with the
- * pieces either side of it, so a repeat is skipped — ticking twice would
- * *untick* it, `togglePassageComplete` being a toggle.
+ * Mark one passage read. A reading that runs over a chapter break is several
+ * passages, and is ticked once the last of them has been heard.
  */
 async function tick(playlist: PlanPlaylist, index: number): Promise<void> {
   if (ticked.has(index)) return;
   ticked.add(index);
-
+  const reading = playlist.readings[index];
+  if (!reading || playlist.readings[index + 1] === reading) return;
   try {
-    if (playlist.planType === 'harmony') {
-      const ref = playlist.harmonyRefs[index];
-      if (!ref) return;
-      // The label may already have been ticked by an earlier piece of the same
-      // passage, or by hand before playback started. Either way, leave it —
-      // togglePassageComplete is a toggle, so a second tick would untick it.
-      const already = await isPassageDone(playlist, ref.sectionId, ref.label);
-      if (already) return;
-      await readingProgressStore.togglePassageComplete(
-        playlist.planId, playlist.dayNumber, ref.sectionId, ref.label
-      );
-    } else {
-      const passage = playlist.passages[index];
-      if (!passage) return;
-      await readingProgressStore.setChapterAction(
-        playlist.planId,
-        playlist.dayNumber,
-        playlist.chapters,
-        { book: passage.book, chapter: passage.chapter },
-        'checked'
-      );
-    }
-    bumpReadingProgressVersion();
+    await tickReadings(playlist.planId, [reading], true);
   } catch (error) {
     // A failed tick should never interrupt the reading.
     console.warn('Read Aloud could not tick off a passage', error);
   }
-}
-
-/** Is this harmony passage already marked read? */
-async function isPassageDone(
-  playlist: PlanPlaylist,
-  sectionId: number | string,
-  label: string
-): Promise<boolean> {
-  const entry = await readingProgressStore.getDayProgress(playlist.planId, playlist.dayNumber);
-  const section = entry?.harmonySections?.find((s) => s.sectionId === sectionId);
-  return section?.passages.find((p) => p.label === label)?.completed ?? false;
 }
 
 if (typeof window !== 'undefined') {

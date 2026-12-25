@@ -604,67 +604,41 @@ Files: `src/components/JournalWriter.svelte` (251), `src/components/JournalCalen
 
 ## 13. Reading Plans & Progress
 
-Files: `src/components/ReadingPlanModal.svelte` (3,144 — second-largest component), `src/stores/ReadingProgressStore.ts` (564), `src/stores/PlanMetadataStore.ts`, `src/adapters/ReadingHistoryStore.ts` (444), `src/adapters/SyncedReadingAdapter.ts` (447), `src/stores/readingPlanModalStore.ts`, `src/stores/readingProgressVersionStore.ts`, `src/components/CalendarView.svelte`.
+Files: `src/components/ReadingPlanModal.svelte` (the window), `src/components/plans/` (its screens), `src/lib/planMaker/` (everything a plan is), `src/stores/ReadingProgressStore.ts`, `src/adapters/SyncedReadingAdapter.ts`, `src/stores/readingSessionStore.ts`, `src/stores/readingPlanModalStore.ts`, `src/stores/readingProgressVersionStore.ts`, `src/lib/readingPlans.ts`, `src/data/mcheyne.ts`, `src/data/reading-speed-passage.ts`.
 
-### 13.1 Preset plans
+### 13.1 `lib/planMaker`
 
-`ReadingPlanModal.svelte`:
+| File | What it does |
+|---|---|
+| `engine.ts` | Shares readings out over days, evenly by length |
+| `recipe.ts` | The choices a plan is made from, the ready-made plans (`PRESETS`), `makePlan()`, passage sizes from `sections.json` |
+| `stats.ts` | Every number shown: `planNumbers()` before it starts, `planProgress()` while it's read, `dayToRead()` |
+| `catchUp.ts` | The four ways to catch up |
+| `view.ts` | Between saved plans and the maker's days: `viewPlan()`, `newStoredPlan()`, `withDays()` |
+| `appPlans.ts` | Opening, making, ticking, catching up, renaming, archiving and deleting, with the upload for each |
+| `readPlan.ts` | Following a day in the reader: `openReading()`, `stopsIn()` |
 
-| Value | Label | Ordering |
-|---|---|---|
-| `""` | Custom… | user-chosen |
-| `bible-1-year` | Bible in 1 Year | `canonical` |
-| `nt-90-days` | New Testament in 90 Days | `canonical` |
-| `gospels-30-days` | Gospels in 30 Days | `canonical` |
-| `chronological-1-year` | Chronological Bible in 1 Year | `chronological` |
-| `psalms-proverbs` | Psalms & Proverbs | `canonical` |
-| `gospel-harmony-30` | Robertson Gospel Harmony — 30 Days | `harmony` |
-| `gospel-harmony-60` | Robertson Gospel Harmony — 60 Days | `harmony` |
-| `gospel-harmony-90` | Robertson Gospel Harmony — 90 Days | `harmony` |
-| `gospel-harmony-184` | Robertson Gospel Harmony — 1 Section/Day (184) | `harmony` |
+The window, Profile, Read Aloud, the Auto-Read Alarm, Voice Control and the reader all get a plan's days from `appPlans.ts`. `sections.json` is made by `scripts/build-plan-sections.mjs`.
 
-Custom ordering options: `'canonical' | 'chronological' | 'shuffled'`.
+### 13.2 Storage
 
-Two plan types are stored: `planType: 'standard'` and `planType: 'harmony'`. Harmony plans track *passages* rather than chapters. Display names are resolved per plan type.
-
-### 13.2 Storage and migration
-
-- Current key: `projectbible_active_reading_plans` (`STORAGE_ACTIVE_PLANS`) — multi-plan array.
-- Legacy single-plan key is migrated on load and then removed.
-- Signed-out users fall back to `sessionStorage`; signed-in users use `localStorage`.
-- Plan IDs are `plan_<epoch-ms>`, used as the canonical creation time.
-- Phase-3 migration moves abandoned history items (`completedAt === null`) back into `activePlans`.
-- `activePlanViewTab` defaults to `'all'` with 2+ plans, otherwise the selected plan.
+- `projectbible_active_reading_plans` holds the active plans, `projectbible_reading_plan_history` the finished ones. Signed out, the list falls back to `sessionStorage`. The legacy one-plan key is moved over when the window opens.
+- Plan IDs are `plan_<epoch-ms>`, used as the creation time.
+- **Two shapes.** A plan from before the plan maker lists whole `chapters` (or Robertson's `harmonySections`) for each day. It is read exactly as saved and never remade from its settings. One from the plan maker lists passages as `harmonySections` with `ordering: 'harmony'`, so a device on the older app can still show and tick it, plus `maker` (its tracks, weekdays, recipe, and when its days last changed).
+- Viewing a plan never writes to it. Only catching up does: it then gains `maker.revised`, and the newest arrangement wins on every device.
+- A day's `dayNumber` is the key its progress is under. It never changes or gets reused; the number on screen is the day's place in the plan.
+- The older app's catch-up listed a missed chapter twice (`catchUpAdjustment.addedChapters` on a progress row, or `projectbible_catchup_days_<plan>`). `viewPlan()` shows each as one reading, done if either was ticked.
 
 ### 13.3 Progress store
 
-`ReadingProgressStore`, `src/stores/ReadingProgressStore.ts`, exported as `readingProgressStore`.
-
-Types: `ChapterActionType = "checked" | "unchecked"`, `HarmonyPassageProgress`, `HarmonySectionProgress`, `ChapterAction`, `ChapterProgress`, `CatchUpAdjustment`, `ReadingProgressEntry`.
-
-| Method | Line |
-|---|---|
-| `getDayProgress(planId, dayNumber)` | 191 |
-| `getProgressForPlan(planId)` | 198 |
-| `upsertEntries(entries)` | 214 |
-| `ensureDayProgress(...)` | 289 |
-| `setStartedReadingAt(planId, day, ts)` | 315 |
-| `setChapterAction(...)` | 323 |
-| `markDayComplete(...)` | 353 |
-| `setCatchUpAdjustment(entry)` | 382 |
-| `ensureHarmonyDayProgress(...)` | 391 |
-| `markPassageComplete(...)` | 417 |
-| `togglePassageComplete(...)` | 451 |
-| `markHarmonyDayComplete(...)` | 484 |
-
-Also `getLatestChapterState()`.
+`ReadingProgressStore`, `src/stores/ReadingProgressStore.ts`, exported as `readingProgressStore`: `getDayProgress()`, `getProgressForPlan()`, `applyTicks()` (the one way progress is written on this device; one transaction, never drops anything that was ticked) and `upsertEntries()` (rows from the cloud).
 
 **Sync hook** — `ProgressSyncHook`, registered via `registerProgressSyncHook()` by `SyncedReadingAdapter`. Fired after every *local* mutation. Deliberately **not** fired by `upsertEntries()`, which is the remote-apply path, so pulled data is never echoed straight back to the server.
 
 **Merge semantics** — designed for multi-device convergence without a server-side resolver:
 
 - `chaptersRead` union-merge: all unique chapter actions from both sides are preserved, deduplicated by `(timestamp, type)`, sorted chronologically.
-- `harmonySections` union-merge: a passage marked complete on *either* device stays complete.
+- `harmonySections` merge by passage: the newest tick or untick wins (`changedAt`). A row from before that was kept can't untick anything.
 
 ### 13.4 Plan metadata
 
@@ -694,11 +668,9 @@ Also `getLatestChapterState()`.
 | `getTodaysReading()` | 352 |
 | `checkAndCompletePlanDay(...)` (private) | 383 |
 
-`getTodaysReading()` tries today first, then the next upcoming day (`ReadingPlanModal.svelte`).
+### 13.6 Settings
 
-### 13.6 Catch-up
-
-Two strategies, `ReadingPlanModal.svelte`: `spread` (Even spread) and `dedicated` (Dedicated catch-up days). Persisted as `CatchUpAdjustment` via `setCatchUpAdjustment()`.
+`readingPlan` in `UserSettings` (synced): `pace` (`aloud`, `silent` or `mine`), `words` (words a minute from the speed test) and `layout` (how the plan is drawn).
 
 ### 13.7 Sync behavior in the modal
 

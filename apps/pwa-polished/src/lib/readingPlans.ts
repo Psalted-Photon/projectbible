@@ -2,15 +2,15 @@
  * The reading plans active on this device, and what each is called.
  *
  * The Reading Plan screen and the Auto-Read Alarm's "What to read" menu both
- * list plans from here, so a plan has the same name in both. BibleReader keeps
- * its own copy of the name rule until that file is split.
+ * list plans from here, so a plan has the same name in both.
  *
  * Signed in, the list is the account's plans (sync keeps it current, and
  * clearPersonalData empties it when the account changes). Signed out it sits
  * in sessionStorage and lasts only as long as the tab.
  */
 
-import type { ReadingPlanConfig } from '@projectbible/core';
+import { planDayDateStr, type ReadingPlanConfig } from '@projectbible/core';
+import { localDateStr } from '../stores/clockStore';
 
 export const ACTIVE_PLANS_KEY = 'projectbible_active_reading_plans';
 /** The old one-plan key. The Reading Plan screen moves it over to ACTIVE_PLANS_KEY. */
@@ -45,6 +45,17 @@ export function readActivePlans(): { plans: ActivePlanEntry[]; from: 'list' | 'l
   return { plans: [], from: null };
 }
 
+/**
+ * The plan meant by "your plan" where none is chosen: the newest one that has
+ * started, so a plan made in December for January doesn't hide the one being
+ * read now. The newest of all when none has.
+ */
+export function currentPlan<T extends ActivePlanEntry>(plans: T[]): T | null {
+  const today = localDateStr(new Date());
+  const started = plans.filter((entry) => entry.plan.days.some((day: any) => planDayDateStr(day.date) <= today));
+  return started.pop() ?? plans[plans.length - 1] ?? null;
+}
+
 /** A plan's name: the one it was given, else what kind of plan it is. */
 export function planDisplayName(config: Partial<ReadingPlanConfig> | null | undefined): string {
   if (config?.name) return config.name;
@@ -68,11 +79,11 @@ export function listPlanChoices(): PlanChoice[] {
 
 /**
  * The plan an alarm set to `planId` reads. An alarm saved before plans could
- * be chosen has no id and reads the newest plan, as it always did. Null when
+ * be chosen has no id and reads the plan being read now (see currentPlan). Null when
  * the chosen plan is finished or removed, or there is no plan at all.
  */
 export function findAlarmPlan(planId: string | undefined): ActivePlanEntry | null {
   const plans = readActivePlans().plans.filter((entry) => entry?.id && Array.isArray(entry.plan?.days));
-  if (!planId) return plans[plans.length - 1] ?? null;
+  if (!planId) return currentPlan(plans);
   return plans.find((entry) => entry.id === planId) ?? null;
 }

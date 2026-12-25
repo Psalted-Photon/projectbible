@@ -1,4 +1,4 @@
-import { openDB, readTransaction, withOwner, writeTransaction } from "../adapters/db";
+import { openDB, readTransaction, withOwner } from "../adapters/db";
 import { normalizeBookName } from "../lib/bibleData";
 
 export type ChapterActionType = "checked" | "unchecked";
@@ -16,6 +16,8 @@ export interface HarmonyPassageProgress {
   endVerse: number | null;
   completed: boolean;
   completedAt?: number;
+  /** When it was last ticked or unticked, so the newest change wins between devices. */
+  changedAt?: number;
 }
 
 export interface HarmonySectionProgress {
@@ -138,7 +140,10 @@ function mergeChaptersRead(a: ChapterProgress[], b: ChapterProgress[]): ChapterP
 
 /**
  * Union-merge harmonySections from two entries.
- * A passage marked complete on either device stays complete.
+ *
+ * A passage ticked on either device stays ticked, unless it was unticked after
+ * that. An untick only counts when it says when (`changedAt`): rows saved
+ * before that was kept can't tell "unticked" from "not read yet".
  */
 function mergeHarmonySections(a: HarmonySectionProgress[], b: HarmonySectionProgress[]): HarmonySectionProgress[] {
   const merged: HarmonySectionProgress[] = a.map(s => ({
@@ -151,23 +156,106 @@ function mergeHarmonySections(a: HarmonySectionProgress[], b: HarmonySectionProg
       for (const inPass of inSec.passages) {
         const exPass = exSec.passages.find(p => p.label === inPass.label);
         if (exPass) {
-          if (inPass.completed && !exPass.completed) {
-            exPass.completed = true;
+          if (newerPassage(inPass, exPass)) {
+            exPass.completed = inPass.completed;
             exPass.completedAt = inPass.completedAt;
+            exPass.changedAt = inPass.changedAt;
           }
         } else {
           exSec.passages.push({ ...inPass });
         }
       }
-      if (inSec.completed && !exSec.completed) {
-        exSec.completed = true;
-        exSec.completedAt = inSec.completedAt;
-      }
+      closeSection(exSec, inSec.completedAt ?? exSec.completedAt ?? Date.now());
     } else {
       merged.push({ ...inSec, passages: inSec.passages.map(p => ({ ...p })) });
     }
   }
   return merged;
+}
+
+/** Whether `a`'s tick, or untick, should replace `b`'s. */
+export function newerPassage(a: HarmonyPassageProgress, b: HarmonyPassageProgress): boolean {
+  if (a.completed === b.completed) return (a.changedAt ?? 0) > (b.changedAt ?? 0);
+  const at = (p: HarmonyPassageProgress) => p.changedAt ?? p.completedAt ?? 0;
+  if (a.completed) return !b.changedAt || at(a) >= b.changedAt;
+  return !!a.changedAt && a.changedAt > at(b);
+}
+
+/** A section is done when all of its passages are. */
+function closeSection(section: HarmonySectionProgress, at: number): void {
+  section.completed = section.passages.length > 0 && section.passages.every((p) => p.completed);
+  section.completedAt = section.completed ? (section.completedAt ?? at) : undefined;
+}
+
+/** What a day holds: whole chapters, or passages in sections. */
+export type DayItems =
+  | { chapters: Array<{ book: string; chapter: number }> }
+  | { sections: HarmonySectionProgress[] };
+
+/** One tick, or untick, and when it happened. */
+export type TickChange = { done: boolean; at: number } & (
+  | { book: string; chapter: number }
+  | { section: number | string; label: string }
+);
+
+/** Makes a row list what its day holds now. Nothing ever ticked is dropped. */
+function matchDay(entry: ReadingProgressEntry, items: DayItems): void {
+  if ('chapters' in items) {
+    const wanted = new Map(items.chapters.map((ch) => [getChapterKey(ch.book, ch.chapter), ch]));
+    const kept = new Map<string, ChapterProgress>();
+    for (const ch of entry.chaptersRead) {
+      const key = getChapterKey(ch.book, ch.chapter);
+      const seen = kept.get(key);
+      if (seen) seen.actions = [...seen.actions, ...ch.actions].sort((a, b) => a.timestamp - b.timestamp);
+      else if (wanted.has(key) || ch.actions.length) {
+        kept.set(key, { book: normalizeBookName(ch.book), chapter: ch.chapter, actions: [...ch.actions] });
+      }
+    }
+    for (const [key, { book, chapter }] of wanted) {
+      if (!kept.has(key)) kept.set(key, { book: normalizeBookName(book), chapter, actions: [] });
+    }
+    entry.chaptersRead = [...kept.values()];
+    return;
+  }
+  const had = entry.harmonySections ?? [];
+  const same = (a: HarmonySectionProgress, b: HarmonySectionProgress) => String(a.sectionId) === String(b.sectionId);
+  const touched = (p: HarmonyPassageProgress) => p.completed || !!p.changedAt;
+  const out = items.sections.map((section) => {
+    const old = had.find((item) => same(item, section));
+    const passages = section.passages.map((p) => old?.passages.find((q) => q.label === p.label) ?? { ...p });
+    const gone = (old?.passages ?? []).filter((q) => touched(q) && !passages.includes(q));
+    return { ...section, sectionId: old?.sectionId ?? section.sectionId, passages: [...passages, ...gone] };
+  });
+  for (const old of had) {
+    if (out.some((section) => same(section, old))) continue;
+    const passages = old.passages.filter(touched);
+    if (passages.length) out.push({ ...old, passages });
+  }
+  entry.harmonySections = out;
+}
+
+function applyChange(entry: ReadingProgressEntry, change: TickChange): void {
+  const { done, at } = change;
+  if ('label' in change) {
+    const passage = entry.harmonySections
+      ?.find((section) => String(section.sectionId) === String(change.section))
+      ?.passages.find((p) => p.label === change.label);
+    if (!passage || passage.completed === done) return;
+    passage.completed = done;
+    passage.completedAt = done ? at : undefined;
+    passage.changedAt = at;
+    return;
+  }
+  const key = getChapterKey(change.book, change.chapter);
+  let chapter = entry.chaptersRead.find((ch) => getChapterKey(ch.book, ch.chapter) === key);
+  if (!chapter) {
+    chapter = { book: normalizeBookName(change.book), chapter: change.chapter, actions: [] };
+    entry.chaptersRead.push(chapter);
+  }
+  if (isChapterChecked(chapter) === done) return;
+  // Always the newest entry in its log, which is the one that counts.
+  const last = Math.max(0, ...chapter.actions.map((action) => action.timestamp));
+  chapter.actions.push({ type: done ? 'checked' : 'unchecked', timestamp: Math.max(at, last + 1) });
 }
 
 function recomputeCompletion(entry: ReadingProgressEntry): ReadingProgressEntry {
@@ -310,263 +398,41 @@ export class ReadingProgressStore {
   }
 
   /**
-   * Collapse rows saved before book names were normalized here.
+   * Tick and untick within one day, and keep its row listing what the day holds
+   * now. The one way progress is written. A day with no row yet gets one.
    *
-   * A day recorded under "Psalms" and later ticked under "Psalm" ended up with
-   * two rows for the same chapter, one of them permanently unticked — and
-   * completion requires every row ticked. Merging them on read repairs those
-   * days in place rather than stranding progress already on the device.
+   * Reads and writes in one transaction, so two quick taps can't lose a tick.
    */
-  private healChapterKeys(entry: ReadingProgressEntry): ReadingProgressEntry {
-    const byKey = new Map<string, ChapterProgress>();
-    let changed = false;
-    for (const ch of entry.chaptersRead) {
-      const canonical = normalizeBookName(ch.book);
-      if (canonical !== ch.book) changed = true;
-      const key = getChapterKey(ch.book, ch.chapter);
-      const seen = byKey.get(key);
-      if (!seen) {
-        byKey.set(key, { ...ch, book: canonical, actions: [...ch.actions] });
-        continue;
-      }
-      changed = true;
-      seen.actions = [...seen.actions, ...ch.actions].sort((x, y) => x.timestamp - y.timestamp);
-    }
-    if (!changed) return entry;
-    entry.chaptersRead = [...byKey.values()];
-    recomputeCompletion(entry);
-    void writeTransaction("reading_progress", (store) => store.put(this.serialize(entry)));
-    return entry;
-  }
-
-  async ensureDayProgress(
-    planId: string,
-    dayNumber: number,
-    chapters: Array<{ book: string; chapter: number }>,
-  ): Promise<ReadingProgressEntry> {
-    const existing = await this.getDayProgress(planId, dayNumber);
-    if (existing) return this.healChapterKeys(existing);
-
-    const createdAt = Date.now();
-    const entry: ReadingProgressEntry = {
-      id: buildEntryId(planId, dayNumber),
-      planId,
-      dayNumber,
-      completed: false,
-      createdAt,
-      // Canonical names on the way in, so a plan written with "Psalms" and a
-      // reader saying "Psalm" describe the same row.
-      chaptersRead: chapters.map((ch) => ({
-        book: normalizeBookName(ch.book),
-        chapter: ch.chapter,
-        actions: [],
-      })),
-    };
-
-    await writeTransaction("reading_progress", (store) => store.put(this.serialize(entry)));
-    return entry;
-  }
-
-  async setStartedReadingAt(planId: string, dayNumber: number, timestamp: number): Promise<void> {
-    const entry = await this.getDayProgress(planId, dayNumber);
-    if (!entry || entry.startedReadingAt) return;
-    entry.startedReadingAt = timestamp;
-    await writeTransaction("reading_progress", (store) => store.put(this.serialize(entry)));
-    notifySync(entry);
-  }
-
-  async setChapterAction(
-    planId: string,
-    dayNumber: number,
-    chapters: Array<{ book: string; chapter: number }>,
-    target: { book: string; chapter: number },
-    actionType: ChapterActionType,
-  ): Promise<ReadingProgressEntry> {
-    const entry = await this.ensureDayProgress(planId, dayNumber, chapters);
-    const key = getChapterKey(target.book, target.chapter);
-
-    let chapterProgress = entry.chaptersRead.find(
-      (ch) => getChapterKey(ch.book, ch.chapter) === key,
-    );
-
-    if (!chapterProgress) {
-      chapterProgress = { book: normalizeBookName(target.book), chapter: target.chapter, actions: [] };
-      entry.chaptersRead.push(chapterProgress);
-    }
-
-    chapterProgress.actions.push({
-      type: actionType,
-      timestamp: Date.now(),
+  async applyTicks(planId: string, dayNumber: number, items: DayItems, changes: TickChange[]): Promise<void> {
+    const db = await openDB();
+    const saved = await new Promise<ReadingProgressEntry | null>((resolve, reject) => {
+      const tx = db.transaction("reading_progress", "readwrite");
+      const store = tx.objectStore("reading_progress");
+      const id = buildEntryId(planId, dayNumber);
+      let out: ReadingProgressEntry | null = null;
+      const request = store.get(id);
+      request.onsuccess = () => {
+        const entry: ReadingProgressEntry = request.result
+          ? this.deserialize(request.result)
+          : { id, planId, dayNumber, completed: false, createdAt: Date.now(), chaptersRead: [] };
+        const before = JSON.stringify(entry);
+        matchDay(entry, items);
+        for (const change of changes) applyChange(entry, change);
+        const latest = Math.max(0, ...changes.map((change) => change.at)) || Date.now();
+        for (const section of entry.harmonySections ?? []) closeSection(section, latest);
+        const wasDone = entry.completed;
+        recomputeCompletion(entry);
+        if (entry.completed && !wasDone) entry.completedAt = latest;
+        if (request.result && JSON.stringify(entry) === before) return;
+        out = entry;
+        // Own transaction, so the row's owner is stamped by hand (see upsertEntries).
+        store.put(withOwner(this.serialize(entry)));
+      };
+      tx.oncomplete = () => resolve(out);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("reading_progress transaction aborted"));
     });
-
-    const updated = recomputeCompletion(entry);
-    await writeTransaction("reading_progress", (store) => store.put(this.serialize(updated)));
-    notifySync(updated);
-    return updated;
-  }
-
-  async markDayComplete(
-    planId: string,
-    dayNumber: number,
-    chapters: Array<{ book: string; chapter: number }>,
-  ): Promise<ReadingProgressEntry> {
-    const entry = await this.ensureDayProgress(planId, dayNumber, chapters);
-    const now = Date.now();
-
-    entry.chaptersRead = chapters.map((ch) => {
-      const key = getChapterKey(ch.book, ch.chapter);
-      const existing = entry.chaptersRead.find(
-        (item) => getChapterKey(item.book, item.chapter) === key,
-      );
-      const actions = existing?.actions ?? [];
-      // Only append when the chapter isn't already checked — repeated "Mark Day
-      // Complete" taps must not grow the action log with redundant entries.
-      if (!isChapterChecked({ book: ch.book, chapter: ch.chapter, actions })) {
-        actions.push({ type: "checked", timestamp: now });
-      }
-      return { book: normalizeBookName(ch.book), chapter: ch.chapter, actions };
-    });
-
-    entry.completed = true;
-    entry.completedAt = now;
-
-    await writeTransaction("reading_progress", (store) => store.put(this.serialize(entry)));
-    notifySync(entry);
-    return entry;
-  }
-
-  async setCatchUpAdjustment(entry: ReadingProgressEntry): Promise<void> {
-    await writeTransaction("reading_progress", (store) => store.put(this.serialize(entry)));
-    notifySync(entry);
-  }
-
-  /**
-   * Initialize a harmony-plan day entry with section/passage structure.
-   * Call this before the first passage is started on a harmony day.
-   */
-  async ensureHarmonyDayProgress(
-    planId: string,
-    dayNumber: number,
-    sections: HarmonySectionProgress[],
-    chapterRefs: Array<{ book: string; chapter: number }>,
-  ): Promise<ReadingProgressEntry> {
-    const existing = await this.getDayProgress(planId, dayNumber);
-    if (existing) return existing;
-
-    const entry: ReadingProgressEntry = {
-      id: buildEntryId(planId, dayNumber),
-      planId,
-      dayNumber,
-      completed: false,
-      createdAt: Date.now(),
-      chaptersRead: chapterRefs.map(ch => ({ book: ch.book, chapter: ch.chapter, actions: [] })),
-      harmonySections: sections,
-    };
-
-    await writeTransaction("reading_progress", (store) => store.put(this.serialize(entry)));
-    return entry;
-  }
-
-  /**
-   * Mark a single harmony passage complete and persist.
-   */
-  async markPassageComplete(
-    planId: string,
-    dayNumber: number,
-    sectionId: number | string,
-    passageLabel: string,
-  ): Promise<ReadingProgressEntry | undefined> {
-    const entry = await this.getDayProgress(planId, dayNumber);
-    if (!entry || !entry.harmonySections) return entry;
-
-    const now = Date.now();
-    const section = entry.harmonySections.find(s => s.sectionId === sectionId);
-    if (!section) return entry;
-
-    const passage = section.passages.find(p => p.label === passageLabel);
-    if (passage && !passage.completed) {
-      passage.completed = true;
-      passage.completedAt = now;
-    }
-
-    // Section done when all its passages are complete
-    if (section.passages.every(p => p.completed) && !section.completed) {
-      section.completed = true;
-      section.completedAt = now;
-    }
-
-    const updated = recomputeCompletion(entry);
-    await writeTransaction("reading_progress", (store) => store.put(this.serialize(updated)));
-    notifySync(updated);
-    return updated;
-  }
-
-  /**
-   * Toggle a single harmony passage complete/incomplete and persist.
-   */
-  async togglePassageComplete(
-    planId: string,
-    dayNumber: number,
-    sectionId: number | string,
-    passageLabel: string,
-  ): Promise<ReadingProgressEntry | undefined> {
-    const entry = await this.getDayProgress(planId, dayNumber);
-    if (!entry || !entry.harmonySections) return entry;
-
-    const now = Date.now();
-    const section = entry.harmonySections.find(s => s.sectionId === sectionId);
-    if (!section) return entry;
-
-    const passage = section.passages.find(p => p.label === passageLabel);
-    if (passage) {
-      passage.completed = !passage.completed;
-      passage.completedAt = passage.completed ? now : undefined;
-    }
-
-    // Recompute section completion
-    const sectionDone = section.passages.every(p => p.completed) && section.passages.length > 0;
-    section.completed = sectionDone;
-    section.completedAt = sectionDone ? (section.completedAt ?? now) : undefined;
-
-    const updated = recomputeCompletion(entry);
-    await writeTransaction("reading_progress", (store) => store.put(this.serialize(updated)));
-    notifySync(updated);
-    return updated;
-  }
-
-  /**
-   * Mark all passages and sections complete for a harmony day at once.
-   */
-  async markHarmonyDayComplete(
-    planId: string,
-    dayNumber: number,
-  ): Promise<ReadingProgressEntry | undefined> {
-    const entry = await this.getDayProgress(planId, dayNumber);
-    if (!entry) return undefined;
-
-    const now = Date.now();
-
-    if (entry.harmonySections) {
-      for (const section of entry.harmonySections) {
-        for (const passage of section.passages) {
-          if (!passage.completed) {
-            passage.completed = true;
-            passage.completedAt = now;
-          }
-        }
-        if (!section.completed) {
-          section.completed = true;
-          section.completedAt = now;
-        }
-      }
-    }
-
-    entry.completed = true;
-    entry.completedAt = now;
-
-    await writeTransaction("reading_progress", (store) => store.put(this.serialize(entry)));
-    notifySync(entry);
-    return entry;
+    if (saved) notifySync(saved);
   }
 
   private serialize(entry: ReadingProgressEntry) {
@@ -607,17 +473,3 @@ export class ReadingProgressStore {
 }
 
 export const readingProgressStore = new ReadingProgressStore();
-
-export function getLatestChapterState(
-  entry: ReadingProgressEntry | undefined,
-  book: string,
-  chapter: number,
-): ChapterActionType | null {
-  if (!entry) return null;
-  const key = getChapterKey(book, chapter);
-  const chapterProgress = entry.chaptersRead.find(
-    (item) => getChapterKey(item.book, item.chapter) === key,
-  );
-  if (!chapterProgress || chapterProgress.actions.length === 0) return null;
-  return chapterProgress.actions[chapterProgress.actions.length - 1].type;
-}

@@ -1,61 +1,63 @@
 import { writable } from 'svelte/store';
+import type { Reading } from '../lib/planMaker/engine';
 
 const STORAGE_KEY = 'projectbible_reading_session';
 
+/** A plan's day being read, from tapping a passage until the day is finished. */
 export interface ReadingSession {
   planId: string;
-  planType: 'harmony' | 'standard';
+  planName: string;
+  /** The day number its progress is saved under. */
+  day: number;
+  /** Everything the day reads, in order. */
+  readings: Reading[];
+  /** Which of them is being read. */
+  index: number;
+}
+
+/** How the app kept it before plans could split a chapter. */
+interface OldSession {
+  planId: string;
   dayNumber: number;
-  /** Current passage index (harmony plans only) */
   passageIndex?: number;
 }
 
 function createReadingSessionStore() {
-  // Rehydrate from localStorage on init
   let initial: ReadingSession | null = null;
+  let old: OldSession | null = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) initial = JSON.parse(raw) as ReadingSession;
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
+    if (Array.isArray(saved?.readings)) initial = saved;
+    else if (saved?.planId) old = saved;
   } catch { /* ignore parse errors */ }
 
-  let _current: ReadingSession | null = initial;
   const { subscribe, set } = writable<ReadingSession | null>(initial);
+  let current = initial;
 
-  // Keep _current in sync for synchronous reads
-  subscribe(v => { _current = v; });
-
-  function persist(session: ReadingSession | null) {
+  function setSession(session: ReadingSession | null) {
+    old = null;
+    current = session;
+    set(session);
     try {
-      if (session) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-      } else {
-        localStorage.removeItem(STORAGE_KEY);
-      }
+      if (session) localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+      else localStorage.removeItem(STORAGE_KEY);
     } catch { /* ignore quota errors */ }
   }
 
   return {
     subscribe,
-
-    /** Start a new reading session, replacing any existing one. */
-    setSession(session: ReadingSession) {
-      set(session);
-      persist(session);
+    /** Start reading a day, replacing any being read. */
+    setSession: (session: ReadingSession) => setSession(session),
+    /** Move on to another of the day's readings. */
+    setIndex: (index: number) => {
+      if (current) setSession({ ...current, index });
     },
-
-    /** Advance the passage index (harmony plans only). */
-    updatePassageIndex(index: number) {
-      if (_current && _current.planType === 'harmony') {
-        const next: ReadingSession = { ..._current, passageIndex: index };
-        set(next);
-        persist(next);
-      }
-    },
-
-    /** End the current session and remove from localStorage. */
-    clearSession() {
-      set(null);
-      persist(null);
+    clearSession: () => setSession(null),
+    /** A session saved by the older app, once. */
+    takeOld: (): OldSession | null => {
+      const found = old;
+      old = null;
+      return found;
     },
   };
 }

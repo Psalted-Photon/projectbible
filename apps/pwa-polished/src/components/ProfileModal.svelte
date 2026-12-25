@@ -7,13 +7,14 @@
   import { passwordRecovery, authLinkError, finishPasswordRecovery } from '../stores/passwordRecoveryStore';
   import { readingPlanModalStore } from '../stores/readingPlanModalStore';
   import { navigationStore, pendingRestore } from '../stores/navigationStore';
-  import { readingProgressStore, getChapterKey } from '../stores/ReadingProgressStore';
   import { readingProgressVersion } from '../stores/readingProgressVersionStore';
-  import { getDaysAheadBehind, calculateStreak, planDayDateStr } from '@projectbible/core';
-  import { VERSE_COUNTS } from '../../../../packages/core/src/BibleMetadata';
+  import { yourPlan, openPlan } from '../lib/planMaker/appPlans';
+  import { dayReadings, dayToRead, planProgress } from '../lib/planMaker/stats';
+  import type { SavedPlan } from '../lib/planMaker/saved';
+  import { passageText } from '../lib/planMaker/words';
   import { syncService, formatSyncLabel, isSyncRunning, SYNC_SCOPE_TOOLTIP, type SyncState } from '../lib/sync';
   import { pendingWork, describePending, type PendingWork } from '../lib/sync/clearPersonalData';
-  import { localDateStr, todayStore } from '../stores/clockStore';
+  import { todayStore } from '../stores/clockStore';
   import SavedVersesPanel, { type SavedListView } from './SavedVersesPanel.svelte';
   import JournalCalendar from './JournalCalendar.svelte';
   import YourDataPanel from './YourDataPanel.svelte';
@@ -141,20 +142,7 @@
   $: syncLabel = formatSyncLabel(syncState, isSignedIn);
   $: syncing = isSyncRunning(syncState);
 
-  const STORAGE_ACTIVE_PLAN = 'projectbible_active_reading_plan'; // legacy key
-  const STORAGE_ACTIVE_PLANS = 'projectbible_active_reading_plans'; // new multi-plan key
-
-  let currentReadingPlan: any = null;
-  let currentPlanId: string | null = null;
-  let todayReading: any = null;
-  let verseStats = {
-    total: 0,
-    read: 0,
-    remaining: 0,
-    todayRead: 0,
-  };
-  let daysAheadBehind = 0;
-  let streak = 0;
+  let readingPlan: SavedPlan | null = null;
 
   let showDeleteConfirm = false;
   let showFinalDeleteConfirm = false;
@@ -606,137 +594,32 @@
     profileModalStore.close();
   }
 
-  /**
-   * The day this card shows — the same rule the Reading Plan modal uses.
-   *
-   * The first day that is due and not finished, so a plan that is behind shows
-   * the overdue reading rather than going blank. Once everything due is done it
-   * falls back to today's own day.
-   */
-  function getTodayReading(plan: any, completed: Map<number, boolean> = new Map()) {
-    if (!plan) return null;
-    const todayStr = localDateStr(new Date());
-    const firstDue = plan.days.find(
-      (day: any) => planDayDateStr(day.date) <= todayStr && !completed.get(day.dayNumber)
-    );
-    if (firstDue) return firstDue;
-    return plan.days.find((day: any) => planDayDateStr(day.date) === todayStr) ?? null;
-  }
-
-
-  /** Whether the day on the card is actually today, or an overdue one. */
-  $: todayReadingIsToday = !!todayReading && planDayDateStr(todayReading.date) === $todayStore;
-
+  /** The plan being read and the day this card shows, both from where the Reading Plan window gets them. */
   async function loadReadingPlan() {
     try {
-      // Try new multi-plan key first; use the last (most recently added) plan for the widget
-      // Signed out, the plan is saved to sessionStorage — same fallback the
-      // Reading Plan modal reads, or this card sees no plan at all.
-      const storedNew = localStorage.getItem(STORAGE_ACTIVE_PLANS) ?? sessionStorage.getItem(STORAGE_ACTIVE_PLANS);
-      let data: {id: string, plan: any} | null = null;
-      if (storedNew) {
-        const arr: Array<{id: string, plan: any}> = JSON.parse(storedNew);
-        if (arr.length > 0) data = arr[arr.length - 1];
-      } else {
-        // Fall back to legacy key
-        const storedOld = localStorage.getItem(STORAGE_ACTIVE_PLAN) ?? sessionStorage.getItem(STORAGE_ACTIVE_PLAN);
-        if (storedOld) data = JSON.parse(storedOld);
-      }
-      if (!data) {
-        // The last plan was deleted: let go of it, or its day stayed on the card.
-        currentReadingPlan = null;
-        currentPlanId = null;
-        todayReading = null;
-        verseStats = computeVerseStats(null, []);
-        daysAheadBehind = 0;
-        streak = 0;
-        return;
-      }
-      currentReadingPlan = data.plan;
-      currentPlanId = data.id;
-      if (currentReadingPlan) {
-        currentReadingPlan.config.startDate = new Date(currentReadingPlan.config.startDate);
-        currentReadingPlan.config.endDate = new Date(currentReadingPlan.config.endDate);
-        currentReadingPlan.days.forEach((day: any) => {
-          day.date = new Date(day.date);
-        });
-      }
-      const progressEntries = currentPlanId
-        ? await readingProgressStore.getProgressForPlan(currentPlanId)
-        : [];
-      todayReading = getTodayReading(
-        currentReadingPlan,
-        new Map<number, boolean>(progressEntries.map((e: any) => [e.dayNumber, !!e.completed]))
-      );
-      verseStats = computeVerseStats(currentReadingPlan, progressEntries);
-      const todayStr = localDateStr(new Date());
-      daysAheadBehind = currentReadingPlan
-        ? getDaysAheadBehind(currentReadingPlan, progressEntries, todayStr)
-        : 0;
-      streak = currentReadingPlan
-        ? calculateStreak(currentReadingPlan, progressEntries, todayStr, localDateStr)
-        : 0;
+      const entry = yourPlan();
+      // Null when the last plan was deleted: let go of it, or its day stays on the card.
+      readingPlan = entry && (await openPlan(entry));
     } catch (error) {
       console.error('Failed to load reading plan', error);
     }
   }
 
-  function getVerseCountForChapter(bookName: string, chapter: number): number {
-    return VERSE_COUNTS[bookName]?.[chapter - 1] ?? 0;
-  }
+  $: planDays = readingPlan?.plan.days ?? [];
+  $: todayReading = dayToRead(planDays, $todayStore);
+  /** Whether the day on the card is actually today, or an overdue one. */
+  $: todayReadingIsToday = todayReading?.date === $todayStore;
+  // Verses, days and streaks are the same at any reading speed.
+  $: planStats = planProgress(planDays, $todayStore, 1);
 
-  function isSameDate(timestamp: number, reference: Date): boolean {
-    return localDateStr(timestamp) === localDateStr(reference);
-  }
-
-  function computeVerseStats(plan: any, progressEntries: any[]) {
-    if (!plan) {
-      return { total: 0, read: 0, remaining: 0, todayRead: 0 };
-    }
-
-    let total = 0;
-    let read = 0;
-    let todayRead = 0;
-    const today = new Date();
-
-    plan.days.forEach((day: any) => {
-      const progress = progressEntries.find((entry) => entry.dayNumber === day.dayNumber);
-      day.chapters.forEach((chapter: any) => {
-        const verseCount = getVerseCountForChapter(chapter.book, chapter.chapter);
-        total += verseCount;
-
-        if (!progress) return;
-        const key = getChapterKey(chapter.book, chapter.chapter);
-        const chapterProgress = progress.chaptersRead.find(
-          (item: any) => getChapterKey(item.book, item.chapter) === key,
-        );
-        if (!chapterProgress || chapterProgress.actions.length === 0) return;
-        const latest = chapterProgress.actions[chapterProgress.actions.length - 1];
-        if (latest.type === 'checked') {
-          read += verseCount;
-          if (isSameDate(latest.timestamp, today)) {
-            todayRead += verseCount;
-          }
-        }
-      });
-    });
-
-    return {
-      total,
-      read,
-      remaining: Math.max(0, total - read),
-      todayRead,
-    };
-  }
-
-  function navigateToChapter(book: string, chapter: number) {
+  function openPassage(book: string, chapter: number, verse: number | null) {
     // setBook/setChapter moved the reader without ever marking where to start.
     // Going through navigateTo makes history behave like every other link, and
     // the mark goes on verse 1 without a scroll target so the chapter title
     // stays in view.
     navigationStore.pushHistory($navigationStore, 'history', profileOrigin());
-    navigationStore.navigateTo($navigationStore.translation, book, chapter);
-    navigationStore.setLinkHighlight(book, chapter, 1);
+    navigationStore.navigateTo($navigationStore.translation, book, chapter, verse);
+    navigationStore.setLinkHighlight(book, chapter, verse ?? 1);
     profileModalStore.close();
   }
 
@@ -987,52 +870,37 @@
         {:else}
           {#if currentTab === 'reading'}
             <div class="reading-tab">
-              {#if !currentReadingPlan}
+              {#if !readingPlan}
                 <div class="today-card empty">
                   You don't have a reading plan yet. Make one and each day's reading shows up here.
                 </div>
                 <button class="primary-btn" on:click={openReadingPlan}>Create a reading plan</button>
               {:else}
               {#if todayReading}
+                {@const readings = dayReadings(todayReading)}
                 <div class="today-card">
                   <h3>
                     {#if todayReadingIsToday}
                       {profileName ? `Hey ${profileName}, here's today's reading` : "Today's reading"}
                     {:else}
                       {profileName ? `Hey ${profileName}, here's your next reading` : 'Your next reading'}
-                      <span class="today-card-day">Day {todayReading.dayNumber}</span>
+                      <span class="today-card-day">Day {todayReading.number}</span>
                     {/if}
                   </h3>
-                  {#if todayReading.harmonySections?.length}
-                    <!-- A gospel-harmony day lists verse ranges, not whole
-                         chapters. Without this branch the card would show
-                         nothing and the play button would read passages it had
-                         never listed. -->
-                    {@const harmonyPassages = todayReading.harmonySections.flatMap((s: any) => s.passages)}
-                    <div class="chapter-links">
-                      {#each harmonyPassages as passage, i}
-                        <button
-                          class="chapter-link"
-                          style={bookInk(passage.book)}
-                          on:click={() => navigateToChapter(passage.book, passage.startChapter)}
-                        >
-                          {passage.label}
-                        </button>{#if i < harmonyPassages.length - 1}, {/if}
-                      {/each}
-                    </div>
-                    <div class="chapter-count">{harmonyPassages.length} passages</div>
-                  {:else}
-                    <div class="chapter-links">
-                      {#each todayReading.chapters as chapter, i}
-                        <button class="chapter-link" style={bookInk(chapter.book)} on:click={() => navigateToChapter(chapter.book, chapter.chapter)}>
-                          {chapter.book} {chapter.chapter}
-                        </button>{#if i < todayReading.chapters.length - 1}, {/if}
-                      {/each}
-                    </div>
-                    <div class="chapter-count">{todayReading.chapters.length} chapters</div>
-                  {/if}
+                  <div class="chapter-links">
+                    {#each readings as reading, i}
+                      <button
+                        class="chapter-link"
+                        style={bookInk(reading.book)}
+                        on:click={() => openPassage(reading.book, reading.startChapter, reading.fromTop ? null : reading.startVerse)}
+                      >
+                        {passageText(reading)}
+                      </button>{#if i < readings.length - 1}, {/if}
+                    {/each}
+                  </div>
+                  <div class="chapter-count">{countOf(readings.length, readings.every((r) => r.fromTop && r.toEnd) ? 'chapter' : 'passage')}</div>
                   <div class="today-card-actions">
-                    <PlayTodayButton onStarted={() => profileModalStore.close()} planId={currentPlanId} day={todayReading} />
+                    <PlayTodayButton onStarted={() => profileModalStore.close()} planId={readingPlan.id} day={todayReading} />
                   </div>
                 </div>
               {:else}
@@ -1042,13 +910,13 @@
               {/if}
 
               <div class="stats-card">
-                <div class="stat-row"><strong>Verses read today:</strong> {verseStats.todayRead}</div>
-                <div class="stat-row"><strong>Total verses read:</strong> {verseStats.read}</div>
-                <div class="stat-row"><strong>Verses remaining:</strong> {verseStats.remaining}</div>
-                <div class="stat-row"><strong>Schedule:</strong> {scheduleText(daysAheadBehind)}</div>
-                <div class="stat-row"><strong>Streak:</strong> {countOf(streak, 'day')}</div>
-                {#if profileName && verseStats.todayRead > 0}
-                  <div class="stat-message">Congrats {profileName}, today you read {countOf(verseStats.todayRead, 'verse')}!</div>
+                <div class="stat-row"><strong>Verses read today:</strong> {planStats.versesToday}</div>
+                <div class="stat-row"><strong>Total verses read:</strong> {planStats.versesRead}</div>
+                <div class="stat-row"><strong>Verses remaining:</strong> {planStats.versesLeft}</div>
+                <div class="stat-row"><strong>Schedule:</strong> {scheduleText(planStats.schedule)}</div>
+                <div class="stat-row"><strong>Streak:</strong> {countOf(planStats.streak, 'day')}</div>
+                {#if profileName && planStats.versesToday > 0}
+                  <div class="stat-message">Congrats {profileName}, today you read {countOf(planStats.versesToday, 'verse')}!</div>
                 {/if}
               </div>
 

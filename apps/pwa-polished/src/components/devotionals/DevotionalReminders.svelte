@@ -185,7 +185,7 @@
     align-items: center;
     gap: 8px;
     font-size: 0.9rem;
-    color: rgba(255, 255, 255, 0.85);
+    color: color-mix(in srgb, var(--ink, #fff) 85%, transparent);
     cursor: pointer;
   }
   .dr-toggle input {
@@ -194,12 +194,12 @@
     accent-color: #e6b84a;
   }
   .dr-row input[type='time'] {
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.15);
+    background: color-mix(in srgb, var(--ink, #fff) 6%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ink, #fff) 15%, transparent);
     border-radius: 6px;
-    color: rgba(255, 255, 255, 0.9);
+    color: color-mix(in srgb, var(--ink, #fff) 90%, transparent);
     padding: 5px 8px;
-    color-scheme: dark;
+    
   }
   .dr-status {
     font-size: 0.78rem;
@@ -208,7 +208,7 @@
     color: #4caf50;
   }
   .dr-status.warn {
-    color: #e6b84a;
+    color: var(--gold, #e6b84a);
   }
   .dr-status.error {
     color: #ef5350;
@@ -217,7 +217,7 @@
     background: none;
     border: none;
     padding: 0;
-    color: #e6b84a;
+    color: var(--gold, #e6b84a);
     font: inherit;
     font-weight: 600;
     text-decoration: underline;

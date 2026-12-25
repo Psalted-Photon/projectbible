@@ -11,7 +11,7 @@ code, not seen on a device.
 | # | Item | Size | Status |
 |---|------|------|--------|
 | 1 | Read Aloud stops to load, and lags the screen | Medium | Not started |
-| 2 | Reading Plans 2.0 lab | Large | Researched, not built |
+| 2 | Reading Plans 2.0 | Large | In the app 2026-12-25, waiting for the user to try it |
 | 3 | Ring's Map button opens the real map | Small | Not started |
 | 4 | Regions drawn as areas, not pins | Large | Data found, not started |
 | 5 | Quirinius has a bio the ring can't find | Small | Not started |
@@ -71,21 +71,47 @@ first word is fine. Must hold at faster speeds too (1.2x uses audio up faster).
 **Watch for:** `HEAD_START_MAX_WAIT_MS` was put there on purpose so alarms start
 quickly, and the alarm has its own saved opening. Don't slow the alarm down.
 
-## 2. Reading Plans 2.0 lab
+## 2. Reading Plans 2.0
 
-**Wants:** a much better plan maker, built in a lab page first. The app's own plan
-screen isn't touched until the user is happy with the lab.
+**Wants:** a much better plan maker. Built in a lab page first, then moved into the app
+when the user said it was ready.
 
 **Today:** research and the full idea list are in
 `~/.claude/plans/i-want-you-to-inherited-boole-of-ced18db5-cc8e-48c9-9b09-e399b5a78c37.md`.
-Read it first. Nothing is built.
+Read it first.
 
-**First version suggested to the user 2026-12-25, not yet agreed**
-- Old and New Testament side by side, starting and finishing on the same days.
-- Days balanced by reading time, not chapter count.
-- Long chapters split at section headings, with a "whole chapters only" switch. With
-  whole chapters, about 105 days of the year would have no New Testament.
-- The year as a colored strip; tap a day to see its reading.
+**In the app since 2026-12-25.** It replaced the old Reading Plan window; the lab page is
+gone. How it's put together is in `docs/FEATURES-REFERENCE.md`, section 13. Not tried on a
+device yet.
+- Everyone's existing plans are read as they were saved, never remade or converted.
+- Section lengths: `lib/planMaker/sections.json`, made by
+  `scripts/build-plan-sections.mjs` (rerun if the NET, its headings or the harmony change).
+- M'Cheyne's table (`data/mcheyne.ts`) was checked against two copies. Exact over 365 days;
+  any other length shares the same readings out in order.
+
+**Decided by the user 2026-12-25**
+- The long-chapter slider has two absolute ends, "Split it evenly" and "Keep it whole",
+  with even steps between. No separate whole-chapters switch.
+- The minutes a day show the real spread: about 12 at the split end, 7 to 16 at the
+  whole end for one year.
+- It replaces the app's old reading plans, so every old feature belongs in it, in the
+  new look. The user loves stats and color.
+- Don't show settings that are there but switched off. Leave them out instead.
+
+**Different from the old window, on purpose**
+- Backwards order really runs last chapter to first.
+- A year is 365 days, not 366.
+- Missed readings move when you catch up, instead of being listed on both days.
+- "Days of their own" uses days off, then days after the end.
+- Today doesn't count as behind until it's over.
+
+**Known and left as is**
+- A one-year plan takes 365 to 640 KB as saved.
+- Unticking a chapter that the old catch-up had also put on a later day moves it to that day.
+
+**Ideas not built:** true chronological order from the verse-level data, more or less on
+chosen weekdays, plans about a person or topic, sharing a plan, Christmas and Easter
+readings on their days.
 
 ## 3. Ring's Map button opens the real map
 

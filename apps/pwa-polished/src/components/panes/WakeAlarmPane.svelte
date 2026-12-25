@@ -10,7 +10,7 @@
   } from "../../adapters/settings";
   import { pushAlarm, sendTestAlarm } from "../../lib/alarm/alarmSync";
   import { refreshAlarmOpening } from "../../lib/alarm/alarmOpening";
-  import { listPlanChoices, type PlanChoice } from "../../lib/readingPlans";
+  import { findAlarmPlan, listPlanChoices, type PlanChoice } from "../../lib/readingPlans";
   import {
     ensurePushSubscription,
     pushSupport,
@@ -104,8 +104,8 @@
         goneId = alarm.planId;
       }
     } else {
-      // Saved before plans could be chosen: it reads the newest plan, so show that one.
-      choice = plans.length > 0 ? `plan:${plans[plans.length - 1].id}` : "plan:";
+      // Saved before plans could be chosen: it reads the plan being read now, so show that one.
+      choice = `plan:${findAlarmPlan(undefined)?.id ?? ""}`;
     }
 
     if (IS_ANDROID_APP) {

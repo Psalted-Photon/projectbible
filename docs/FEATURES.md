@@ -405,40 +405,55 @@ Turn it on in Settings → Privacy, and your fingerprint or face is needed befor
 
 ### 13.1 Ready-made plans
 
-- **Bible in 1 Year**
-- **New Testament in 90 Days**
-- **Gospels in 30 Days**
-- **Chronological Bible in 1 Year** — events in the order they happened rather than book order
-- **Psalms & Proverbs**
-- **Robertson Gospel Harmony** — the four Gospels woven into a single narrative, in 30, 60, 90, or 184 days (the last being one section per day)
+- **Old and New together** — some of each every day, finishing on the same day
+- **Bible in 1 year**, or **in 90 days**
+- **Chronological** — books in the order things happened, in a year
+- **A bit of everything** — Law, History, Wisdom, Prophets, Gospels and Letters each day
+- **M'Cheyne** — his 1842 calendar: four readings a day, the Old Testament once, the New Testament and Psalms twice
+- **New Testament** in 90 days, **Gospels** in 30, **Psalms and Proverbs** in 150
+- **Gospel Harmony** — Robertson's harmony, the four Gospels woven into a single narrative, in 30, 60, 90, or 184 days (the last being one section per day)
 
 ### 13.2 Build your own
 
-Pick the books, the number of days, and the order — canonical, chronological, or shuffled. Name it whatever you like.
+Start from a ready-made plan or from nothing, and see the whole plan drawn as you go: every day is a bar, as tall as its reading is long, in the colors of its books.
+
+- **Pick the books** from a color-coded grid, or whole testaments at once.
+- **Pick the length** — 30 days to 2 years, your own dates, or the minutes a day you have, and which days of the week you read.
+- **Even days.** Days are balanced by reading time. A slider goes from splitting long chapters at their section headings to keeping every chapter whole, and shows how much the days will vary.
+- **Order** — Bible order, chronological, shuffled, or backwards, and the Testaments side by side or straight through.
+- **A Psalm or Proverb every day**, in order or shuffled.
+- **Your own reading speed.** Read the story of Lazarus once and every minute in every plan goes by how fast you read. Or use Read Aloud's pace, or a typical silent one.
+- **The numbers** — minutes, chapters, verses and words, the lightest and heaviest days, when each book starts and ends, and the days you'll finish each part of the Bible.
 
 ### 13.3 Running a plan
 
 - **Run several plans at once** — a year-long plan and a short study plan side by side, each tracked separately.
 - **Today's reading** is surfaced for you, and if you're not caught up, the next unread day is.
-- **Tick chapters off** as you read them. In Gospel Harmony plans you tick off passages rather than chapters.
-- **Jump straight to the passage** from the plan.
-- **Rename, archive, or delete** any plan. Deleting takes two taps, so you can't lose a year's progress by mistake.
-- **A congratulations screen** when you finish.
+- **Tick readings off** as you go, one at a time or the whole day.
+- **Jump straight to the passage** from the plan. Where it ends in the reader, a button ticks it off and takes you to the next one.
+- **Have the day read to you**, passage after passage, each ticked off as it's heard.
+- **Rename or delete** any plan. Deleting takes two taps, so you can't lose a year's progress by mistake.
+- **A congratulations screen** when you finish, and the plan moves to the Completed archive.
 
 ### 13.4 Falling behind
 
-If you miss days, the plan offers to catch you up two ways:
+If you miss days, Catch up offers four ways, each showing its finish date and how long the days get:
 
-- **Even spread** — the missed reading is distributed across your remaining days.
-- **Dedicated catch-up days** — the missed reading is grouped into its own days.
+- **Even it all out** — everything left is shared over every day left.
+- **A few extra a day** — the missed readings go onto the next days, as many at a time as you choose.
+- **Days of their own** — they go on your days off, or after the end.
+- **Move the finish date** — carry on where you left off, same size days.
+
+You see what moves where before choosing, and Undo puts it all back.
 
 ### 13.5 Progress and history
 
-- **Reading streak** — consecutive days you've read.
-- **Total chapters read** across all time.
-- **Reading history** — what you read and when, kept per chapter.
-- **Calendar view** of your reading days.
-- **Progress syncs across devices** if you're signed in, and merges sensibly — a chapter ticked on your phone stays ticked when your tablet syncs, and vice versa.
+- **Streak and longest streak.**
+- **Verses, words, chapters and books** read, time read and time left, your biggest day, and when you'll finish at your pace.
+- **What you've read** — each book fills in as you read it.
+- **Calendar and list views** of every day.
+- **Export** a plan and its progress as Markdown or JSON.
+- **Progress syncs across devices** if you're signed in, and merges sensibly — a reading ticked on your phone stays ticked when your tablet syncs, and vice versa.
 
 ### 13.6 Devotionals
 

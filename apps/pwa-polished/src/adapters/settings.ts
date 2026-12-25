@@ -64,7 +64,7 @@ export interface WakeAlarmSettings {
   chapter?: number;  // only when source === 'chapter'
   /**
    * Only when source === 'plan': which plan (lib/readingPlans.ts). Alarms
-   * saved before plans could be chosen have none and read the newest plan.
+   * saved before plans could be chosen have none and read the plan being read now.
    */
   planId?: string;
 }
@@ -211,6 +211,14 @@ export interface UserSettings {
     drillTop?: Array<{ right: number; percent?: number; date?: string }>;
     drillBest?: number;
     howSeen?: string[]; // The ways whose how-it-works card has been read.
+  };
+  // The Reading Plan window: whose minutes to show, your words a minute from
+  // the speed test, and how a plan is drawn. The speed is yours, not the
+  // device's, so all three follow the account (synced).
+  readingPlan?: {
+    pace?: 'aloud' | 'silent' | 'mine';
+    words?: number;
+    layout?: 'line' | 'quarter' | 'month';
   };
   // Silent study chosen on this device, which may be the one with no mic.
   byHeartSilent?: boolean;

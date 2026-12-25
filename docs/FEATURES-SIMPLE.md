@@ -107,20 +107,21 @@
 - Manage fingerprint devices, new recovery code, double-confirmed turn-off
 
 ## 13. Reading Plans & Progress
-- Bible in 1 Year
-- New Testament in 90 Days
-- Gospels in 30 Days
-- Chronological Bible in 1 Year
-- Psalms & Proverbs
-- Robertson Gospel Harmony (30/60/90/184 days)
-- Custom plans: books, days, order (canonical, chronological, shuffled)
+- Old and New together, Bible in 1 year or 90 days, Chronological, A bit of everything
+- M'Cheyne's calendar
+- New Testament in 90 days, Gospels in 30, Psalms and Proverbs in 150
+- Gospel Harmony (30/60/90/184 days)
+- Custom plans: books, length, dates, weekdays, order, a daily Psalm or Proverb
+- Days evened out by reading time, with long chapters split or kept whole
+- The whole plan drawn in color, one bar a day
+- Time your own reading speed
 - Multiple plans at once
-- Today's reading
-- Tick off chapters or passages
+- Today's reading, read by you or read aloud
+- Tick off readings or whole days
 - Jump to passage
-- Rename, archive, delete
-- Completion screen
-- Catch-up: even spread or dedicated days
+- Rename, export, delete
+- Completion screen and archive
+- Catch-up four ways, with undo
 - Reading streak
 - Total chapters read
 - Reading history

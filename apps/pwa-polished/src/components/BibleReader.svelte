@@ -254,86 +254,15 @@
   import type { TskEntry } from "../adapters/TskReferenceStore";
   import { getAuthorColor, getAuthorInitials, TSK_COLOR } from "../lib/annotationConfig";
   import { readingSessionStore } from "../stores/readingSessionStore";
-  import { readingProgressStore } from "../stores/ReadingProgressStore";
-  import type { HarmonyPassage, HarmonySection } from "@projectbible/core";
+  import { finishOldSession, markReading, stopsIn, type PlanStop } from "../lib/planMaker/readPlan";
+  import { tickReadings } from "../lib/planMaker/appPlans";
+  import { passageText } from "../lib/planMaker/words";
   import CloseX from "./CloseX.svelte";
   import ReaderConnectionsStrip from "./ReaderConnectionsStrip.svelte";
   import BubbleView from "./BubbleView.svelte";
   import MiniWordCloud from "./MiniWordCloud.svelte";
   import { bubbleView, openWordCloud, showOnBubbles } from "../stores/bubbleViewStore";
   import { mountStep } from "../lib/back/backList";
-
-  const STORAGE_ACTIVE_PLANS = 'projectbible_active_reading_plans';
-
-  function bibleReaderGetPlanDisplayName(config: any): string {
-    if (config?.name) return config.name;
-    if (config?.ordering === 'harmony') return 'Gospel Harmony';
-    if (config?.ordering === 'chronological') return 'Chronological Plan';
-    return 'Custom Plan';
-  }
-
-  function computeAllPlanContexts(book: string, chapter: number, _session?: any): any[] {
-    try {
-      const session = get(readingSessionStore);
-      if (!session) return []; // No active reading session → no plan UI
-
-      const raw = localStorage.getItem(STORAGE_ACTIVE_PLANS);
-      if (!raw) return [];
-      const activePlans: Array<{ id: string; plan: any }> = JSON.parse(raw);
-      const planEntry = activePlans.find(p => p.id === session.planId);
-      if (!planEntry) return [];
-
-      const plan = planEntry.plan;
-      const todayDay = plan.days?.find((d: any) => d.dayNumber === session.dayNumber);
-      if (!todayDay) return [];
-
-      const results: any[] = [];
-
-      if (plan.config?.ordering === 'harmony') {
-        const sections: HarmonySection[] = todayDay.harmonySections ?? [];
-        const allPassages: HarmonyPassage[] = sections.flatMap((s: HarmonySection) => s.passages);
-        const sessionIdx = session.passageIndex ?? 0;
-        const p = allPassages[sessionIdx];
-        if (!p) return [];
-        // Buttons appear at the passage's end chapter
-        if (normalizeBookName(p.book) !== book || p.endChapter !== chapter) return [];
-        results.push({
-          type: 'harmony',
-          planId: session.planId,
-          planName: bibleReaderGetPlanDisplayName(plan.config),
-          dayNumber: session.dayNumber,
-          passage: p,
-          nextPassage: sessionIdx < allPassages.length - 1 ? allPassages[sessionIdx + 1] : null,
-          isLastPassage: sessionIdx === allPassages.length - 1,
-          passageIndex: sessionIdx,
-          totalPassages: allPassages.length,
-          harmonySections: sections,
-        });
-      } else {
-        const todayChapters: Array<{ book: string; chapter: number }> = todayDay.chapters ?? [];
-        const chapIdx = todayChapters.findIndex((c: any) => normalizeBookName(c.book) === book && c.chapter === chapter);
-        if (chapIdx < 0) return [];
-        const nextCh = chapIdx < todayChapters.length - 1 ? todayChapters[chapIdx + 1] : null;
-        results.push({
-          type: 'standard',
-          planId: session.planId,
-          planName: bibleReaderGetPlanDisplayName(plan.config),
-          dayNumber: session.dayNumber,
-          nextChapter: nextCh,
-          isLastChapter: chapIdx === todayChapters.length - 1,
-          // Normalized on both sides: plan data carries plural forms ("Psalms")
-          // while `book` is already canonical, so a raw compare never matched
-          // and a Psalms day always showed the jump buttons.
-          isSequentialNext: nextCh !== null && normalizeBookName(nextCh.book) === book && nextCh.chapter === chapter + 1,
-          todayChapters,
-        });
-      }
-
-      return results;
-    } catch {
-      return [];
-    }
-  }
 
   export let windowId: string | undefined = undefined;
 
@@ -344,6 +273,9 @@
    */
   export let onPick: ((picked: PickedPassage) => void) | undefined = undefined;
   const pickOnly = !!onPick;
+  onMount(() => {
+    if (!windowId && !pickOnly) void finishOldSession();
+  });
 
   /**
    * Which navbar this reader wears, for the harmony view.
@@ -2469,88 +2401,44 @@
   // Session-gated plan continue handlers
   // ---------------------------------------------------------------------------
 
-  async function handleHarmonyContinueOnly(ctx: any) {
-    const next = ctx.nextPassage as HarmonyPassage;
-    if (!next) return;
-    readingSessionStore.updatePassageIndex(ctx.passageIndex + 1);
-    clearReadingPlanHighlight();
-    navigationStore.setReadingPlanActiveTarget(next.book, next.startChapter, next.startVerse, false);
-    doScrollToVerse(next.book, next.startChapter, next.startVerse);
-    if (next.book === currentBook && next.startChapter === currentChapter) {
-      await applyReadingPlanHighlight();
-    }
-  }
-
-  async function handleHarmonyCheckAndContinue(ctx: any) {
-    const section = (ctx.harmonySections as HarmonySection[]).find((s: HarmonySection) =>
-      s.passages.some((p: HarmonyPassage) => p.label === (ctx.passage as HarmonyPassage).label)
-    );
-    if (section) {
-      await readingProgressStore.markPassageComplete(ctx.planId, ctx.dayNumber, section.section, ctx.passage.label);
-    }
-    const next = ctx.nextPassage as HarmonyPassage;
-    if (next) {
-      readingSessionStore.updatePassageIndex(ctx.passageIndex + 1);
-      clearReadingPlanHighlight();
-      navigationStore.setReadingPlanActiveTarget(next.book, next.startChapter, next.startVerse, false);
-      doScrollToVerse(next.book, next.startChapter, next.startVerse);
-      if (next.book === currentBook && next.startChapter === currentChapter) {
-        await applyReadingPlanHighlight();
-      }
-    }
-  }
-
-  async function handleHarmonyCheckAndFinishDay(ctx: any) {
-    const section = (ctx.harmonySections as HarmonySection[]).find((s: HarmonySection) =>
-      s.passages.some((p: HarmonyPassage) => p.label === (ctx.passage as HarmonyPassage).label)
-    );
-    if (section) {
-      await readingProgressStore.markPassageComplete(ctx.planId, ctx.dayNumber, section.section, ctx.passage.label);
-    }
-    await readingProgressStore.markHarmonyDayComplete(ctx.planId, ctx.dayNumber);
-    readingSessionStore.clearSession();
-    navigationStore.clearReadingPlanActiveTarget();
-    clearReadingPlanHighlight();
-    clearReadingPlanEndHighlight();
-    dayCompleteMessage = ctx.planName;
-  }
-
   /**
-   * Continue to the next chapter of a plan.
+   * On to the day's next reading, wherever it is.
    *
-   * `clearReadingPlanHighlight()` first, which the harmony handlers always did
-   * and these two never did: they assumed the chapter reload would wipe the old
-   * mark off the DOM, and when the next chapter was already on screen from
-   * scrolling there was no reload, so the old mark stayed and a second one was
-   * added beside it.
-   *
-   * `false` for the highlight argument because the plan paints its own green.
+   * The old mark is cleared first: when the next chapter is already on screen
+   * from scrolling there is no reload to wipe it, and a second one would be
+   * added beside it. `false` because the plan paints its own green mark.
    */
-  function continueToChapter(next: { book: string; chapter: number }) {
+  function continuePlan({ index, next }: PlanStop) {
+    if (!next) return;
     beginDeliberateNavigation();
+    readingSessionStore.setIndex(index + 1);
     clearReadingPlanHighlight();
-    navigationStore.setReadingPlanActiveTarget(next.book, next.chapter, null, false);
-    navigationStore.navigateTo(currentTranslation, next.book, next.chapter, null, false);
+    markReading(next);
+    navigationStore.navigateTo(currentTranslation, next.book, next.startChapter, next.fromTop ? null : next.startVerse, false);
     navBarOffset = 0;
   }
 
-  async function handleMarkAndContinue(ctx: any, book: string, chapter: number) {
-    await readingProgressStore.setChapterAction(
-      ctx.planId, ctx.dayNumber, ctx.todayChapters, { book, chapter }, 'checked'
-    );
-    if (ctx.nextChapter) continueToChapter(ctx.nextChapter);
+  async function tickAndContinue(stop: PlanStop) {
+    await savePlanTicks(stop, stop.covers);
+    continuePlan(stop);
   }
 
-  function handleContinueOnly(ctx: any) {
-    if (ctx.nextChapter) continueToChapter(ctx.nextChapter);
-  }
-
-  async function handleStandardDayComplete(ctx: any) {
-    await readingProgressStore.markDayComplete(ctx.planId, ctx.dayNumber, ctx.todayChapters);
+  async function finishPlanDay(stop: PlanStop) {
+    await savePlanTicks(stop, stop.session.readings);
     readingSessionStore.clearSession();
     navigationStore.clearReadingPlanActiveTarget();
     clearReadingPlanHighlight();
     clearReadingPlanEndHighlight();
+    dayCompleteMessage = stop.session.planName;
+  }
+
+  /** A failed save must not cost the jump to the next passage. */
+  async function savePlanTicks({ session }: PlanStop, readings: PlanStop["covers"]) {
+    try {
+      await tickReadings(session.planId, readings, true);
+    } catch (err) {
+      console.error("[ReadingPlan] Could not save what was read:", err);
+    }
   }
 
   // A debug log lived here, firing on every change of translation, book,
@@ -3533,34 +3421,13 @@
     const session = get(readingSessionStore);
     if (!session || !readerElement) return;
     clearReadingPlanEndHighlight();
-    // Find today's last chapter from plan data
-    const raw = localStorage.getItem(STORAGE_ACTIVE_PLANS);
-    if (!raw) return;
-    const activePlans: Array<{ id: string; plan: any }> = JSON.parse(raw);
-    const planEntry = activePlans.find(p => p.id === session.planId);
-    if (!planEntry) return;
-    const dayData = planEntry.plan.days?.find((d: any) => d.dayNumber === session.dayNumber);
-    if (!dayData) return;
-    let lastBook: string;
-    let lastChapter: number;
-    if (planEntry.plan.config?.ordering === 'harmony') {
-      const allPassages = (dayData.harmonySections ?? []).flatMap((s: any) => s.passages);
-      const last = allPassages[allPassages.length - 1];
-      if (!last) return;
-      lastBook = normalizeBookName(last.book);
-      lastChapter = last.endChapter;
-    } else {
-      const todayChapters: Array<{ book: string; chapter: number }> = dayData.chapters ?? [];
-      if (!todayChapters.length) return;
-      const last = todayChapters[todayChapters.length - 1];
-      lastBook = normalizeBookName(last.book);
-      lastChapter = last.chapter;
-    }
-    // Only apply if that chapter is currently in the DOM
+    const last = session.readings[session.readings.length - 1];
+    if (!last) return;
+    // Only shows if that chapter is on the page.
     showVerseHighlight(
       readerElement,
       slotFor('plan-end', windowId),
-      { book: lastBook, chapter: lastChapter, verse: null, last: true },
+      { book: last.book, chapter: last.endChapter, verse: last.toEnd ? null : last.endVerse, last: last.toEnd },
       { color: PLAN_END_COLOR, side: 'end' },
     );
   }
@@ -7784,9 +7651,10 @@
       </div>
     {:else}
       {#each chapters as chapterData (`${currentTranslation}-${chapterData.book}-${chapterData.chapter}`)}
-        {@const chPlanCtxs = pickOnly ? [] : computeAllPlanContexts(chapterData.book, chapterData.chapter, $readingSessionStore)}
-        {@const chHarmCtxs = chPlanCtxs.filter((c) => c.type === 'harmony')}
-        {@const chStdCtxs = chPlanCtxs.filter((c) => c.type === 'standard')}
+        <!-- Plan readings that end here: partway down on their last verse, or at the foot of the chapter. -->
+        {@const planStops = pickOnly ? [] : stopsIn($readingSessionStore, chapterData.book, chapterData.chapter)}
+        {@const verseStops = planStops.filter((stop) => stop.reading.section || !stop.reading.toEnd)}
+        {@const chapterStops = planStops.filter((stop) => !verseStops.includes(stop))}
         <!-- Material only this Gospel carries. Asked once per rendered chapter
              and then tested per verse: the alternative, asking per verse, would
              run 78 range tests for every verse on screen in every pane. Empty
@@ -7903,7 +7771,11 @@
               <div class="verse-run" class:solo-run={seg.run !== null}>
                 {#each chapterData.verses.slice(seg.start, seg.end) as { verse, text, html, interlinearHtml, englishHtml, heading, headingLevel, paraStart, poetryLevel, stanzaBreak }, segIdx (`${currentTranslation}-${chapterData.book}-${chapterData.chapter}-${verse}`)}
                 {@const verseIdx = seg.start + segIdx}
-                {@const hCtxsForVerse = chHarmCtxs.filter((c) => c.passage.endChapter === chapterData.chapter && (c.passage.endVerse !== null ? verse === c.passage.endVerse : verseIdx === chapterData.verses.length - 1))}
+                {@const stopsHere = verseStops.filter(({ reading }) => {
+                  // The last verse shown up to its end: some translations leave a verse out.
+                  const following = chapterData.verses[verseIdx + 1]?.verse;
+                  return reading.toEnd ? following === undefined : verse <= reading.endVerse && (following ?? Infinity) > reading.endVerse;
+                })}
                 {@const verseShown = (isInterlinearActive && interlinearHtml) ? interlinearHtml : (html || renderVerseHtml(text, undefined, currentTranslation))}
                 {#if heading && showSectionHeadings && !(seg.run && segIdx === 0)}
                   <div class="section-heading section-heading--s{headingLevel || 1}">{heading}</div>
@@ -8007,58 +7879,52 @@
                   {/if}
                   {#if englishHtml}<span class="verse-english" dir="ltr" lang="en">{@html englishHtml}</span>{/if}
                   </span>
-                  {#if hCtxsForVerse.length > 0}
-                    {#each hCtxsForVerse as hCtx}
-                      <div class="harmony-btn-row" dir="ltr">
-                        {#if hCtx.isLastPassage}
-                          <button
-                            class="harmony-finish-btn"
-                            on:click={() => handleHarmonyCheckAndFinishDay(hCtx)}
-                            title="Mark this passage and day complete"
-                          >✓ Finish Day ({hCtx.passageIndex + 1} of {hCtx.totalPassages})</button>
-                        {:else}
-                          <button
-                            class="harmony-continue-only-btn"
-                            on:click={() => handleHarmonyContinueOnly(hCtx)}
-                            title="Go to next passage without marking this one"
-                          >Continue ({hCtx.passageIndex + 1} of {hCtx.totalPassages})</button>
-                          <button
-                            class="harmony-check-continue-btn"
-                            on:click={() => handleHarmonyCheckAndContinue(hCtx)}
-                            title="Check off this passage and continue"
-                          >✓ Check off &amp; continue</button>
-                        {/if}
-                      </div>
-                    {/each}
-                  {/if}
+                  {#each stopsHere as stop}
+                    {@const place = `${stop.index + 1} of ${stop.session.readings.length}`}
+                    <div class="harmony-btn-row" dir="ltr">
+                      {#if !stop.next}
+                        <button
+                          class="harmony-finish-btn"
+                          on:click={() => finishPlanDay(stop)}
+                          title="Mark this passage and day complete"
+                        >✓ Finish Day ({place})</button>
+                      {:else}
+                        <button
+                          class="harmony-continue-only-btn"
+                          on:click={() => continuePlan(stop)}
+                          title="Go to {passageText(stop.next)} without marking this one"
+                        >Continue ({place})</button>
+                        <button
+                          class="harmony-check-continue-btn"
+                          on:click={() => tickAndContinue(stop)}
+                          title="Check off this passage and go to {passageText(stop.next)}"
+                        >✓ Check off &amp; continue</button>
+                      {/if}
+                    </div>
+                  {/each}
                 </div>
                 {/each}
               </div>
             {/each}
           </div>
-          {#if chStdCtxs.some(ctx => ctx.isLastChapter || !ctx.isSequentialNext)}
+          {#if chapterStops.length}
             <div class="chapter-plan-footer">
-              {#each chStdCtxs as ctx}
-                {#if ctx.isLastChapter || !ctx.isSequentialNext}
-                  <div class="plan-continue-row">
-                    <span class="plan-continue-name"><BookOpenText size={13} weight="bold" class="ph-inline" /> {ctx.planName}</span>
-                    {#if ctx.isLastChapter}
-                      <button
-                        class="plan-day-complete-btn"
-                        on:click={() => handleStandardDayComplete(ctx)}
-                      >✓ Day complete</button>
-                    {:else}
-                      <button
-                        class="plan-mark-continue-btn"
-                        on:click={() => handleMarkAndContinue(ctx, chapterData.book, chapterData.chapter)}
-                      >✓ Done — {ctx.nextChapter?.book} {ctx.nextChapter?.chapter} <ArrowRight size="1em" weight="bold" class="ph-inline" /></button>
-                      <button
-                        class="plan-continue-only-btn"
-                        on:click={() => handleContinueOnly(ctx)}
-                      >{ctx.nextChapter?.book} {ctx.nextChapter?.chapter} <ArrowRight size="1em" weight="bold" class="ph-inline" /></button>
-                    {/if}
-                  </div>
-                {/if}
+              {#each chapterStops as stop}
+                <div class="plan-continue-row">
+                  <span class="plan-continue-name"><BookOpenText size={13} weight="bold" class="ph-inline" /> {stop.session.planName}</span>
+                  {#if !stop.next}
+                    <button class="plan-day-complete-btn" on:click={() => finishPlanDay(stop)}>✓ Day complete</button>
+                  {:else}
+                    <button
+                      class="plan-mark-continue-btn"
+                      on:click={() => tickAndContinue(stop)}
+                    >✓ Done — {passageText(stop.next)} <ArrowRight size="1em" weight="bold" class="ph-inline" /></button>
+                    <button
+                      class="plan-continue-only-btn"
+                      on:click={() => continuePlan(stop)}
+                    >{passageText(stop.next)} <ArrowRight size="1em" weight="bold" class="ph-inline" /></button>
+                  {/if}
+                </div>
               {/each}
             </div>
           {/if}

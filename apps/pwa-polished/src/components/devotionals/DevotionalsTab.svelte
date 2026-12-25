@@ -209,7 +209,7 @@
 
 <style>
   .dt-muted {
-    color: rgba(255, 255, 255, 0.4);
+    color: color-mix(in srgb, var(--ink, #fff) 40%, transparent);
   }
 
   .dt-install {
@@ -219,7 +219,7 @@
   .dt-note {
     margin: 0 0 10px;
     text-align: center;
-    color: #e6b84a;
+    color: var(--gold, #e6b84a);
   }
 
   .dt-date-row {
@@ -237,9 +237,9 @@
     height: 34px;
     flex-shrink: 0;
     border-radius: 8px;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: rgba(255, 255, 255, 0.8);
+    background: color-mix(in srgb, var(--ink, #fff) 6%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ink, #fff) 10%, transparent);
+    color: color-mix(in srgb, var(--ink, #fff) 80%, transparent);
     cursor: pointer;
   }
   .dt-date {
@@ -256,12 +256,12 @@
     border: 1px solid transparent;
     font-size: 0.95rem;
     font-weight: 700;
-    color: rgba(255, 255, 255, 0.9);
+    color: color-mix(in srgb, var(--ink, #fff) 90%, transparent);
     cursor: pointer;
   }
   .dt-date :global(svg) {
     flex-shrink: 0;
-    color: #e6b84a;
+    color: var(--gold, #e6b84a);
   }
   .dt-date span {
     overflow: hidden;
@@ -270,8 +270,8 @@
   }
   .dt-date:hover,
   .dt-date.open {
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.1);
+    background: color-mix(in srgb, var(--ink, #fff) 6%, transparent);
+    border-color: color-mix(in srgb, var(--ink, #fff) 10%, transparent);
   }
   /* The calendar drops down from the middle of the date row, over the readings. */
   .dt-calendar {
@@ -287,8 +287,8 @@
   }
   .dt-today {
     background: none;
-    border: 1px solid #e6b84a;
-    color: #e6b84a;
+    border: 1px solid var(--gold, #e6b84a);
+    color: var(--gold, #e6b84a);
     border-radius: 8px;
     padding: 6px 10px;
     font-size: 0.8rem;
@@ -300,8 +300,8 @@
     padding: 14px 16px;
     margin-bottom: 12px;
     border-radius: 10px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--ink, #fff) 4%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ink, #fff) 8%, transparent);
   }
   .dt-work-head {
     display: flex;
@@ -312,17 +312,17 @@
   }
   .dt-work-title {
     font-weight: 700;
-    color: rgba(255, 255, 255, 0.92);
+    color: color-mix(in srgb, var(--ink, #fff) 92%, transparent);
   }
   .dt-work-author {
     font-size: 0.75rem;
-    color: rgba(255, 255, 255, 0.45);
+    color: color-mix(in srgb, var(--ink, #fff) 45%, transparent);
   }
   .dt-work-about {
     margin: 6px 0 10px;
     font-size: 0.82rem;
     line-height: 1.45;
-    color: rgba(255, 255, 255, 0.55);
+    color: color-mix(in srgb, var(--ink, #fff) 55%, transparent);
   }
   .dt-work-actions {
     display: flex;
@@ -333,9 +333,9 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    background: rgba(255, 255, 255, 0.07);
-    color: rgba(255, 255, 255, 0.85);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: color-mix(in srgb, var(--ink, #fff) 7%, transparent);
+    color: color-mix(in srgb, var(--ink, #fff) 85%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ink, #fff) 12%, transparent);
     border-radius: 8px;
     padding: 8px 14px;
     font-size: 0.85rem;
@@ -351,12 +351,12 @@
   .dt-setup {
     margin-top: 24px;
     padding-top: 16px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-top: 1px solid color-mix(in srgb, var(--ink, #fff) 8%, transparent);
   }
   .dt-setup h3 {
     margin: 0 0 12px;
     font-size: 0.95rem;
-    color: rgba(255, 255, 255, 0.9);
+    color: color-mix(in srgb, var(--ink, #fff) 90%, transparent);
   }
   .dt-setup :global(.dt-setting) {
     display: flex;
@@ -367,15 +367,15 @@
   .dt-setup :global(.dt-setting-label) {
     font-size: 0.8rem;
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.7);
+    color: color-mix(in srgb, var(--ink, #fff) 70%, transparent);
   }
   .dt-setup :global(.dt-setting-hint) {
     font-size: 0.75rem;
-    color: rgba(255, 255, 255, 0.4);
+    color: color-mix(in srgb, var(--ink, #fff) 40%, transparent);
   }
   .dt-setup :global(.dt-seg) {
     display: flex;
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    border: 1px solid color-mix(in srgb, var(--ink, #fff) 12%, transparent);
     border-radius: 8px;
     overflow: hidden;
   }
@@ -383,8 +383,8 @@
     flex: 1;
     background: none;
     border: none;
-    border-right: 1px solid rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.65);
+    border-right: 1px solid color-mix(in srgb, var(--ink, #fff) 12%, transparent);
+    color: color-mix(in srgb, var(--ink, #fff) 65%, transparent);
     padding: 8px 6px;
     font-size: 0.8rem;
     font-weight: 600;
@@ -395,6 +395,6 @@
   }
   .dt-setup :global(.dt-seg button.active) {
     background: rgba(230, 184, 74, 0.18);
-    color: #e6b84a;
+    color: var(--gold, #e6b84a);
   }
 </style>

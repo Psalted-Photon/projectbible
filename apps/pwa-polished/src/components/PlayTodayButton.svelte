@@ -24,6 +24,7 @@
   import { getTtsSettings } from '../adapters/settings.js';
   import { readingState, readingSource, isPreparing } from '../lib/tts/readingEngine';
   import { getTodayPlaylist, buildPlaylistForDay, playPlanPlaylist, type PlanPlaylist } from '../lib/tts/planPlaylist';
+  import type { PlanDay } from '../lib/planMaker/engine';
   import BrandSpinner from './BrandSpinner.svelte';
   import { SpeakerHigh } from 'phosphor-svelte';
 
@@ -32,8 +33,10 @@
   /** The plan the card is showing, if it knows. */
   export let planId: string | null = null;
   /** The day the card is showing — played as-is, with no second guess. */
-  export let day: any = null;
+  export let day: PlanDay | null = null;
   export let label = 'Play this reading';
+  /** Look like the buttons around it, instead of its own purple. */
+  export let plain = false;
 
   type Local = 'idle' | 'voice-needed' | 'downloading' | 'error';
   let local: Local = 'idle';
@@ -62,7 +65,7 @@
   }
 
   /** The card's own day where there is one, otherwise whatever storage says. */
-  function resolvePlaylist(): Promise<PlanPlaylist | null> {
+  async function resolvePlaylist(): Promise<PlanPlaylist | null> {
     if (planId && day) return buildPlaylistForDay(planId, day);
     return getTodayPlaylist();
   }
@@ -123,19 +126,19 @@
 
 {#if isTtsSupported()}
   {#if local === 'voice-needed'}
-    <button class="play-today-btn" on:click={handleDownloadVoice}>
+    <button type="button" class:play-today-btn={!plain} on:click={handleDownloadVoice}>
       Download {voiceLabel} (~{voiceSizeMB} MB)
     </button>
   {:else if local === 'downloading'}
     <span class="play-today-note"><BrandSpinner size={14} /> Downloading {voiceLabel}… {downloadPct}%</span>
   {:else if local === 'error'}
-    <button class="play-today-btn is-error" on:click={() => (local = 'idle')} title={errorMsg}>
+    <button type="button" class:play-today-btn={!plain} class:is-error={!plain} on:click={() => (local = 'idle')} title={errorMsg}>
       {errorMsg} — dismiss
     </button>
   {:else if pressing || (isLive && $isPreparing)}
     <span class="play-today-note"><BrandSpinner size={14} /> Starting…</span>
   {:else}
-    <button class="play-today-btn" on:click={handleClick} title="Read this whole reading aloud">
+    <button type="button" class:play-today-btn={!plain} on:click={handleClick} title="Read this whole reading aloud">
       <SpeakerHigh size={15} weight="bold" class="ph-inline" /> {label}
     </button>
   {/if}

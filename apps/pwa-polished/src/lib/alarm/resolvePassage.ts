@@ -10,8 +10,12 @@ import { get } from 'svelte/store';
 import { navigationStore } from '../../stores/navigationStore';
 import { getWakeAlarmSettings } from '../../adapters/settings';
 import { BIBLE_BOOKS } from '../bibleData';
-import { findAlarmPlan, planDisplayName } from '../readingPlans';
-import { pickPlanDay, buildPlaylistForDay, type PlanPlaylist } from '../tts/planPlaylist';
+import { findAlarmPlan } from '../readingPlans';
+import { planDayFor } from '../planMaker/appPlans';
+import { joinReadings } from '../planMaker/engine';
+import { dayReadings } from '../planMaker/stats';
+import { passageText } from '../planMaker/words';
+import { buildPlaylistForDay, type PlanPlaylist } from '../tts/planPlaylist';
 import type { Passage } from '../tts/readingEngine';
 
 export interface AlarmPassage {
@@ -48,22 +52,8 @@ function currentPosition(): AlarmPassage {
   };
 }
 
-/**
- * A plan day's passages in a line: runs of chapters joined ("Genesis 1–3,
- * Matthew 1"), and a Gospel Harmony day by its passage names, once each.
- */
-function dayLabel(playlist: PlanPlaylist): string {
-  if (playlist.planType === 'harmony') {
-    return [...new Set(playlist.harmonyRefs.map((r) => r.label))].join(', ');
-  }
-  const runs: Array<{ book: string; from: number; to: number }> = [];
-  for (const { book, chapter } of playlist.chapters) {
-    const last = runs[runs.length - 1];
-    if (last && last.book === book && chapter === last.to + 1) last.to = chapter;
-    else runs.push({ book, from: chapter, to: chapter });
-  }
-  return runs.map((r) => (r.from === r.to ? `${r.book} ${r.from}` : `${r.book} ${r.from}–${r.to}`)).join(', ');
-}
+/** "Genesis 1–3, Matthew 1:1–17": the whole day's reading. */
+const dayLabel = ({ day }: PlanPlaylist) => joinReadings(dayReadings(day)).map(passageText).join(', ');
 
 /**
  * The day the plan card would call "today" in the alarm's plan (the newest
@@ -76,8 +66,7 @@ async function planPassage(at: Date, planId: string | undefined): Promise<AlarmP
   try {
     const data = findAlarmPlan(planId);
     if (!data) return null;
-    const day = await pickPlanDay(data.id, data.plan, at);
-    const playlist = await buildPlaylistForDay(data.id, day);
+    const playlist = buildPlaylistForDay(data.id, await planDayFor(data, at));
     const first = playlist?.passages[0];
     if (!playlist || !first) return null;
 
@@ -85,7 +74,7 @@ async function planPassage(at: Date, planId: string | undefined): Promise<AlarmP
       book: first.book,
       chapter: first.chapter,
       label: dayLabel(playlist),
-      because: `today's reading in ${planDisplayName(data.plan?.config)}`,
+      because: `today's reading in ${playlist.planName}`,
       playlist,
     };
   } catch {

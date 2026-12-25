@@ -40,6 +40,8 @@ const SYNCED_KEYS: (keyof UserSettings)[] = [
   'cardLooks',
   // How By Heart's games cover words. A taste, like a saved look.
   'byHeartGame',
+  // Your reading speed and how plans are drawn, the same reason.
+  'readingPlan',
   // Names given to Highlights categories, like "Family" for green text.
   'highlightNames',
   // The Connections window's sets and saved views: references and colors,
