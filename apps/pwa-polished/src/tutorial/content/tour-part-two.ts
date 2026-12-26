@@ -19,6 +19,7 @@ import {
   hasSize,
 } from '../engine/targets';
 import { tutorial } from '../state';
+import { windowStore } from '../../lib/stores/windowStore';
 import { navigationStore, availableTranslations } from '../../stores/navigationStore';
 import { normalizeBookName } from '../../lib/bibleData';
 import { isBibleReadingActive } from '../../lib/tts/readingEngine';
@@ -89,8 +90,13 @@ function ring(): HTMLElement | null {
   return inMainReader('.toast');
 }
 
-function annotationPanel(): HTMLElement | null {
-  return find('.annotation-panel.open');
+/**
+ * The window a commentary badge or a ◆ opens. There is one for both, and it
+ * may already be open, so each section asks for it opened from its own marks.
+ */
+function annotationWindow(tab: 'commentary' | 'references'): HTMLElement | null {
+  const open = get(windowStore).find((w) => w.contentType === 'annotation');
+  return open?.contentState?.tab === tab ? find('.panel-annotation') : null;
 }
 
 function selectedAuthors(): string[] {
@@ -240,7 +246,7 @@ export const PART_TWO: TourStep[] = [
     reveal: 'center',
     waitMs: 5000,
     skipIf: async (ctx) => !(await hasPack(ctx, 'commentaries')) || selectedAuthors().length === 0,
-    doneWhen: () => !!annotationPanel(),
+    doneWhen: () => !!annotationWindow('commentary'),
     title: 'Commentary badges',
     body: () =>
       badgesNearby()
@@ -249,13 +255,12 @@ export const PART_TWO: TourStep[] = [
   },
   {
     id: 'commentary-panel',
-    target: annotationPanel,
+    target: () => annotationWindow('commentary'),
     pad: 0,
-    allowOverlay: '.panel-backdrop',
-    skipIf: () => !annotationPanel(),
-    doneWhen: () => !annotationPanel(),
+    skipIf: () => !annotationWindow('commentary'),
+    doneWhen: () => !annotationWindow('commentary'),
     title: 'What they said',
-    body: 'The tabs switch between commentary and cross-references. Tap ✕ to close.',
+    body: 'The tabs switch between commentary and cross-references. Drag the window’s own bar to resize it, or tap ✕ to close.',
   },
 
   // ── Cross-references ─────────────────────────────────────────────────────
@@ -278,7 +283,7 @@ export const PART_TWO: TourStep[] = [
     waitMs: 5000,
     skipIf: async (ctx) =>
       !(await hasPack(ctx, 'tsk-references')) || !get(navigationStore).showReferences,
-    doneWhen: () => !!annotationPanel(),
+    doneWhen: () => !!annotationWindow('references'),
     title: 'The ◆ markers',
     body: () =>
       nearestInMainReader('.anno-ref')
@@ -287,11 +292,10 @@ export const PART_TWO: TourStep[] = [
   },
   {
     id: 'cross-reference-panel',
-    target: annotationPanel,
+    target: () => annotationWindow('references'),
     pad: 0,
-    allowOverlay: '.panel-backdrop',
-    skipIf: () => !annotationPanel(),
-    doneWhen: () => !annotationPanel(),
+    skipIf: () => !annotationWindow('references'),
+    doneWhen: () => !annotationWindow('references'),
     title: 'Linked passages',
     body: 'Tap one to preview it, then tap the preview to go there. The trail in the top bar brings you back. Tap ✕ to close.',
   },

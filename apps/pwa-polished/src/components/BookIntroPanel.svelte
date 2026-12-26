@@ -17,8 +17,7 @@
 
   export let open = false;
   export let book = "";
-  /** The reader's box in viewport coordinates — same contract as AnnotationPanel,
-      so this sheet narrows with the text when a window is docked. */
+  /** The reader's box in viewport coordinates, so this sheet narrows with the text when a window is docked. */
   export let panelLeft = 0;
   export let panelWidth = 0;
 
@@ -176,7 +175,7 @@
     {/if}
   </div>
 
-  <!-- Single-verse pill popup — identical to AnnotationPanel -->
+  <!-- Single-verse pill popup — identical to AnnotationPane -->
   {#if pillPreview !== null}
     <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
     <div class="pill-overlay" on:click={dismissPill}>

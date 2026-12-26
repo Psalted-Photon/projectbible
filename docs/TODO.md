@@ -16,7 +16,7 @@ code, not seen on a device.
 | 4 | Regions drawn as areas, not pins | Large | Live 2026-12-25, waiting for the user to try it |
 | 5 | Quirinius has a bio the ring can't find | Small | Live 2026-12-25, waiting for the user to try it |
 | 6 | KJV rendering pills become links | Small to medium | Live 2026-12-25, waiting for the user to try it |
-| 7 | Mini commentary pill opens a normal window | Medium | Not started |
+| 7 | Mini commentary pill opens a normal window | Medium | Built and pushed 2026-12-26, not live yet |
 | 8 | Read Aloud says references and titles properly | Medium | Not started |
 
 Items that go together: 1 and 8 both touch commentary reading but not the same code.
@@ -215,39 +215,24 @@ section 25. The lookup was run over every pill against the packs:
 
 ## 7. Mini commentary pill opens a normal window
 
-**Wants:** only the window changes. Tapping a small commentary pill in the text should
-open something that behaves like every other window: resize it, slide it down until it
-turns red, let go to close. What it shows stays exactly as it is now, and it stays
-minimal, without the full Commentary window's options.
+**Built 2026-12-26.** Typechecked and built only, not tried on a device. How it works is
+in `docs/FEATURES-REFERENCE.md`, section 10.4. The old sheet is gone.
 
-**Today:** it's `AnnotationPanel.svelte`, a sheet fixed at 52% of the screen height,
-drawn by the reader itself. Real windows come from `windowStore` and `Window.svelte`,
-which own the resizing and the red close zone.
+**Decided by the user 2026-12-25**
+- Only the window changed. It shows the verse the pill stands for, with every commentary
+  switched on in the toggles, scrolled to the one tapped.
+- Only one is ever open. Another pill switches it to that verse and keeps its size.
+- The pills and the ◆ are the only way in. It isn't in the Windows menu.
 
-**Keep the content as it is (decided by the user 2026-12-25)**
-- It shows only the verse(s) the pill stands for, and only the commentaries switched on
-  in the commentary toggles (`selectedCommentaryAuthors`, filtered in
-  `rebuildCommentaryByVerse`, `components/BibleReader.svelte`). One switched on means
-  only that one shows.
-- With several switched on, it shows all of them, scrolled to the one tapped. The user
-  wants the others there. Do not cut it down to the tapped author.
-- Read Aloud goes through the ones shown, in order (`readParagraphs`). The user didn't
-  ask to change this.
+**Decided while building, for the user to check**
+- It stays open when you follow a reference, like every other window. The old sheet closed.
+- It opens under the text in portrait and beside it in landscape, at half the screen.
+- It counts toward the six windows.
+- "Close the commentary" by voice closes it too.
 
-**Change:** a new minimal window type opened through `windowStore`, holding the same
-content. The mini pills stay its only launch point: don't add it to the Windows menu
-or anywhere else.
-
-**Decided by the user 2026-12-25:** only one of these is ever open. Tapping another
-pill switches the open window to that pill's verse, scrolled to that commentary, and
-keeps the size the user set.
-
-**Must keep working:** tappable references with the verse preview, tappable Greek and
-Hebrew words, the glowing pill for the open commentary (`isOpenAnnotation`), the crumb
-back to the same scroll spot, and Back closing the preview before the window.
-
-**Assumed:** the ◆ cross-reference mark, which shares this sheet on a second tab, moves
-into the same window, so the old sheet can be deleted. The ◆ mark still opens it.
+**Left open**
+- Switching a commentator on or off doesn't change the open window until the next pill tap,
+  the same as the old sheet.
 
 ## 8. Read Aloud says references and titles properly
 

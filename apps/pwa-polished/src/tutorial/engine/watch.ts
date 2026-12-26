@@ -33,8 +33,8 @@ export const appQuiet = derived(
 
 /**
  * Popups with no store to watch, found by their markup: the highlight, share
- * and note popups, the footnote and reference cards, the annotation and book
- * introduction sheets, the lookup and search modals, the art viewer and the
+ * and note popups, the footnote and reference cards, the book introduction
+ * sheet, the lookup and search modals, the art viewer and the
  * pack info card, then the full-screen views, the apps menu, and the question
  * cards and sheets. The tour would sit on top of these and swallow every tap
  * meant for them, so it steps aside while one is up.
@@ -45,7 +45,6 @@ export const OVERLAYS = [
   '.hl-modal-backdrop',
   '.sh-modal-backdrop',
   '.help-backdrop',
-  '.panel-backdrop',
   '.intro-backdrop',
   '.note-popup',
   '.footnote-card',
@@ -90,12 +89,9 @@ export const OVERLAYS = [
   '.dg-overlay',
 ];
 
-/** Some popup is showing, other than the one named in `allow`. */
-export function overlayOpen(allow?: string): boolean {
-  return OVERLAYS.some(
-    (selector) =>
-      selector !== allow && Array.from(document.querySelectorAll(selector)).some(hasSize),
-  );
+/** Some popup is showing. */
+export function overlayOpen(): boolean {
+  return OVERLAYS.some((selector) => Array.from(document.querySelectorAll(selector)).some(hasSize));
 }
 
 export function anyPaneOpen(): boolean {

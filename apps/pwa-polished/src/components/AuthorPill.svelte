@@ -4,7 +4,7 @@
    *
    * It was written twice before this existed: once in BibleReader's verse
    * gutter, where a commentator's initials sit beside the verse number, and
-   * again in AnnotationPanel's header, where the same commentator gets a
+   * again in AnnotationPane's headings, where the same commentator gets a
    * rounder version. Shared notebooks want a third copy for their members, so
    * the two became one rather than three.
    *

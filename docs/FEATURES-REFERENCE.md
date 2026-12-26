@@ -210,9 +210,9 @@ A verse tap passes the edition it came from (`use.sources[0]`) to `cardJumpToVer
 
 **English companion** — `CompanionLine.svelte` (props `shown`, the ref, `englishRef`, `readerTranslation`, `strongsId`/`marked`, and `rtl`, which right-aligns it under right-aligned Hebrew in StrongsVerseList) draws the line, only when `shown` is an original and the setting is on; `StrongsVerseList.svelte` puts the English verse under each Greek or Hebrew preview. `lib/companion.ts`: `companionTranslationFor(reader, book)` picks the reader's translation unless it is an original, then the Settings default for the testament (`defaultTranslationFor`) unless that is one too, then `DEFAULT_TRANSLATION`; lxx2012 counts only for the Old Testament, and a Septuagint source always pairs with lxx2012. `loadCompanionVerse` converts with `convertRef` (a `part` of `title`/`body` survives when only the source splits a psalm's title), reads whole chapters through `IndexedDBTextStore.getChapter` with a small cache, and calls a verse missing when it has no row, nothing once notes go, or NET's `[[EMPTY]]`; then KJV's verse comes back as `fallback` if KJV is installed. `renderCompanionHtml(stored, spans, {range, maxLength})` in `verseRendering.ts` shares `renderVersePreviewHtml`'s core: `range` cuts at the end of the leading italic run (the title), `spans` are clean-text offsets marked with the `\x0E`/`\x0F` sentinels, and the window centers on the first mark. StrongsContent passes the reader's translation (the same reader `goToVerse` uses) through StrongsEntry. The **English** chip (`EnglishChip.svelte`) is the `englishCompanion` setting (synced, default on) through the `lib/englishCompanion.ts` store, which follows `settingsUpdated`, so every window flips together.
 
-**English everywhere else** — `CompanionLine` also sits under `VerseRefRow` (Connections, Timeline, the search bar's go-to row, which passes `englishRef={false}`), IsbeContent, NavesContent and `library/NavesPointRefs` (prop `shown`), PersonContent, TribeContent, AtlasPane, SavedVersesPanel, the AnnotationPanel and BookIntroPanel verse pills, DevotionalReading (one line per verse), and SearchResultsTree (verse and Strong's hits whose `data.translation` is an original; a Strong's hit marks `data.strongsId`). `EnglishChip` takes `shown` (hidden unless original) and `bar` (its own right-aligned row) and heads the ISBE, Nave's, People and map verse lists. These lists hold English-numbered refs, so `verseAtEnglishRef(translation, book, ch, v)` (`lib/companion.ts`) reads the preview where the translation keeps it, through `englishRefIn` (`lib/versification.ts`: `convertRef` from `ENGLISH_NUMBERING`, the body over a psalm title, null when there is no counterpart). Taps go through `cardJumpToVerse(..., ENGLISH_NUMBERING)` or `landingIn(translation, ref)` before `navigateTo`/`navigateToVerse`. BibleReader's footnote expand reads through `verseAtEnglishRef`. `DailyGreetingModal` maps the range's first and last verse with `englishRefIn` and says "numbers the verses of this chapter differently" only when they don't land in one chapter (the old `OWN_NUMBERING` verse-count check is gone). The share card and the note's "Expand here" are unchanged.
+**English everywhere else** — `CompanionLine` also sits under `VerseRefRow` (Connections, Timeline, the search bar's go-to row, which passes `englishRef={false}`), IsbeContent, NavesContent and `library/NavesPointRefs` (prop `shown`), PersonContent, TribeContent, AtlasPane, SavedVersesPanel, the AnnotationPane and BookIntroPanel verse pills, DevotionalReading (one line per verse), and SearchResultsTree (verse and Strong's hits whose `data.translation` is an original; a Strong's hit marks `data.strongsId`). `EnglishChip` takes `shown` (hidden unless original) and `bar` (its own right-aligned row) and heads the ISBE, Nave's, People and map verse lists. These lists hold English-numbered refs, so `verseAtEnglishRef(translation, book, ch, v)` (`lib/companion.ts`) reads the preview where the translation keeps it, through `englishRefIn` (`lib/versification.ts`: `convertRef` from `ENGLISH_NUMBERING`, the body over a psalm title, null when there is no counterpart). Taps go through `cardJumpToVerse(..., ENGLISH_NUMBERING)` or `landingIn(translation, ref)` before `navigateTo`/`navigateToVerse`. BibleReader's footnote expand reads through `verseAtEnglishRef`. `DailyGreetingModal` maps the range's first and last verse with `englishRefIn` and says "numbers the verses of this chapter differently" only when they don't land in one chapter (the old `OWN_NUMBERING` verse-count check is gone). The share card and the note's "Expand here" are unchanged.
 
-**Gloss popup** — `lib/strongs/formLookup.ts`: `resolveOriginalWord(text)` tries the lexicon's `lemma` index, then a folded-headword map built once per language from `greek_strongs_entries`/`hebrew_strongs_entries` (`greekKey`/`hebrewKey`, plain numbers before split ones), then the Word Links pack's `original_forms`, and returns id, lemma, transliteration, `glossFor` and language. `originalWordAt(x, y)` finds the word under a tap with `caretPositionFromPoint`/`caretRangeFromPoint` and `Intl.Segmenter`, keeping it only when it is in Greek or Hebrew letters and the tap is on it. `OriginalWordPopup.svelte` is mounted once in App.svelte; `showOriginalWordAt(e, open?)` (module export) returns false when the tap wasn't on such a word. CommentaryReader's and AnnotationPanel's `handleCommentaryBodyClick` call it when the tap isn't on a `.commentary-ref`, link or button, and StrongsEntry's `handleDefinitionClick` calls it inside `.full-def`/`.derivation` after its number and verse links, passing `onOpenEntry` so the number opens in the same entry. Closed by × or Escape only.
+**Gloss popup** — `lib/strongs/formLookup.ts`: `resolveOriginalWord(text)` tries the lexicon's `lemma` index, then a folded-headword map built once per language from `greek_strongs_entries`/`hebrew_strongs_entries` (`greekKey`/`hebrewKey`, plain numbers before split ones), then the Word Links pack's `original_forms`, and returns id, lemma, transliteration, `glossFor` and language. `originalWordAt(x, y)` finds the word under a tap with `caretPositionFromPoint`/`caretRangeFromPoint` and `Intl.Segmenter`, keeping it only when it is in Greek or Hebrew letters and the tap is on it. `OriginalWordPopup.svelte` is mounted once in App.svelte; `showOriginalWordAt(e, open?)` (module export) returns false when the tap wasn't on such a word. CommentaryReader's and AnnotationPane's `handleCommentaryBodyClick` call it when the tap isn't on a `.commentary-ref`, link or button, and StrongsEntry's `handleDefinitionClick` calls it inside `.full-def`/`.derivation` after its number and verse links, passing `onOpenEntry` so the number opens in the same entry. Closed by × or Escape only.
 
 **English highlight** — `lib/wordLinks/glossMatch.ts` marks the entry's word in that English by meaning, since no English pack links its words to the original yet. The vocabulary is the entry's KJV renderings (`parseKjvUsage` in `lib/strongs/entry.ts`, skipping X, + and [idiom] ones, with the bracket notation expanded: "(be-)love(-ed)" is love, loved, belove, beloved) plus its short definition minus a leading "to", with English and KJV endings and a small irregular-verb table added; a split id also reads its classic number's row. A leading article and single function words are dropped. `glossSpans` searches each piece only inside the part its row shows (`companionText(stored, range)` in `verseRendering.ts` gives the clean text and that stretch) and marks only when there is one match in all the pieces, or as many as the original's marked words; otherwise nothing. Never marked: G3588, G2532, G1161, G846, H853, H3588, H834, H5921, H413, H3605. `loadCompanionVerse` takes `{strongsId, marked}` and returns `spans` on every piece, KJV fallback included.
 
@@ -381,7 +381,7 @@ Logic in `BibleReader.svelte`:
 
 ## 8. Cross-References
 
-Files: `src/adapters/TskReferenceStore.ts`, `src/adapters/CrossReferenceStore.ts`, `src/lib/parseRefString.ts`, `src/components/AnnotationPanel.svelte`.
+Files: `src/adapters/TskReferenceStore.ts`, `src/adapters/CrossReferenceStore.ts`, `src/lib/parseRefString.ts`, `src/components/AnnotationPane.svelte`.
 
 | Item | Detail |
 |---|---|
@@ -389,7 +389,7 @@ Files: `src/adapters/TskReferenceStore.ts`, `src/adapters/CrossReferenceStore.ts
 | Marker color | `TSK_COLOR = '#D97706'` (gold) — one shared constant for all TSK diamonds, `src/lib/annotationConfig.ts`. |
 | Toggle | Toolbar button, `NavigationBar.svelte`, tooltip "Show TSK cross-reference markers on verse keywords". Backed by `showReferences` on `NavigationState` (`navigationStore.setShowReferences()`), persisted. |
 | Reference resolution | `parseRefString()` — see [2.2](#22-moving-between-passages) for the formats handled. |
-| Display | `AnnotationPanel.svelte` (789 lines), `references` tab. |
+| Display | `AnnotationPane.svelte`, `references` tab — [10.4](#104-annotation-window). |
 
 ## 9. Search
 
@@ -446,7 +446,7 @@ Toolbar entry point `NavigationBar.svelte`, tooltip "Advanced search — regex, 
 
 ## 10. Highlights & Notes
 
-Files: `src/components/HighlightModal.svelte` (494), `src/lib/highlightRenderer.ts` (374), `src/components/AnnotationPanel.svelte` (789), `src/components/NotePopup.svelte` (431), `src/components/SavedVersesPanel.svelte` (354), `src/components/SelectionToast.svelte`, `src/adapters/UserDataStore.ts` (390).
+Files: `src/components/HighlightModal.svelte` (494), `src/lib/highlightRenderer.ts` (374), `src/components/AnnotationPane.svelte`, `src/components/NotePopup.svelte` (431), `src/components/SavedVersesPanel.svelte` (354), `src/components/SelectionToast.svelte`, `src/adapters/UserDataStore.ts` (390).
 
 ### 10.1 Palette and styles
 
@@ -481,11 +481,17 @@ API: `applyHighlightToElement()` (safe to call repeatedly — removes any previo
 
 Note that word highlights are translation-scoped (`getWordHighlights` takes a `translation`) while verse highlights are not.
 
-### 10.4 Annotation panel
+### 10.4 Annotation window
 
-`AnnotationPanel.svelte`. Props: `open`, `book`, `chapter`, `verse`, `tskEntries`, `commentaryEntries`, `initialTab` (`"references" | "commentary"`), `targetAuthor`. Two tabs, References and Commentary. Keeps its own navigation stack so drilling into an entry and backing out restores the previous tab.
+`AnnotationPane.svelte`, opened by `lib/annotationWindow.ts`. A docked window (`contentType: 'annotation'`) holding one verse's cross-references and commentary on two tabs. The commentary pills and ◆s in the reader are its only way in: it is left out of `WINDOW_TYPES`, so no picker offers it.
 
-Reopen-after-back-navigation is coordinated through `src/stores/annotationReturnStore.ts`, consumed at `BibleReader.svelte`.
+- **One window** — `openAnnotationWindow(view)` switches the open one, keeping its edge and size, or makes one at `dockEdge()`. At the six-window cap it says so.
+- **State** — `AnnotationView`: `readerId`, the verse, the `tab` and `author` tapped, `authors` (the commentators switched on in that reader when it was tapped), `shownTab`, `scrollTop`, and `seq`, bumped by every open. The pane loads its own entries, so it survives a relaunch and a move to another edge.
+- **Glow** — `openMark` in `BibleReader` matches the tapped mark against the window's state.
+- **Links** — `annotationReader(readerId)` finds the reader the mark is in, or the main one if it has closed. `followAnnotation` leaves the crumb and moves it. The window stays open.
+- **Crumbs** — `AnnotationOrigin` on the crumb puts the window back on its verse, tab and scroll spot, reopening it if it was closed. The crumb stands on the mark's verse, unless the crumb before it came from the same verse's links; then it stands where the reader is.
+- **Back** closes the verse preview, then the window.
+- Dark in every theme (not `.themed`), as it was when it was a sheet.
 
 ### 10.5 Selecting words
 
@@ -872,7 +878,7 @@ Two independent docking systems.
 
 `src/lib/stores/windowStore.ts`, `src/components/Window.svelte`, `src/components/WindowContainer.svelte`, `src/components/WindowContentSelector.svelte`, `src/components/WindowContent.svelte`, `src/components/Pane.svelte`.
 
-- `WindowContentType` — `'selector' | 'bible' | 'map' | 'timeline' | 'connections' | 'notes' | 'wordstudy' | 'commentaries' | 'journal' | 'art' | 'isbe' | 'person' | 'naves' | 'strongs'`
+- `WindowContentType` — `'selector' | 'bible' | 'map' | 'timeline' | 'connections' | 'notes' | 'wordstudy' | 'commentaries' | 'annotation' | 'journal' | 'art' | 'isbe' | 'person' | 'naves' | 'strongs'`
 - `WindowEdge` — `'top' | 'left' | 'right' | 'bottom'`
 - `MAX_WINDOWS = 6`; `createWindow()` returns `null` at capacity
 - `setWindowContent(id, contentType, contentState?)` — each window carries its own `contentState`, so a second Bible window can sit on a different chapter from the main reader
@@ -1634,7 +1640,7 @@ There is still **no delete-the-whole-notebook**, and an owner cannot leave — t
 
 ### 26.14 Badges and the pill gutter
 
-**`AuthorPill.svelte`** — two letters on a colored disc. Written three times before it existed once: BibleReader's verse gutter, AnnotationPanel's header, and now a notebook's members. There is no logic in it on purpose — which color and which letters belong to whom has two different answers (`annotationConfig` for a commentator, the member row for a person) and neither is the component's business. Two shapes, both exactly as they were: `gutter` 20×14 for a margin, `round` 22×22 for a heading. `breathing` is the slow pulse marking the pill whose panel is open; `extraClass` is kept because the tutorial looks for `.anno-icon`.
+**`AuthorPill.svelte`** — two letters on a colored disc. Written three times before it existed once: BibleReader's verse gutter, AnnotationPane's headings, and now a notebook's members. There is no logic in it on purpose — which color and which letters belong to whom has two different answers (`annotationConfig` for a commentator, the member row for a person) and neither is the component's business. Two shapes, both exactly as they were: `gutter` 20×14 for a margin, `round` 22×22 for a heading. `breathing` is the slow pulse marking the pill whose panel is open; `extraClass` is kept because the tutorial looks for `.anno-icon`.
 
 **`src/lib/shared/memberIdentity.ts`** — the defaults a join can work out without reading a roster it is not yet in. `defaultInitials()` gives initials from two words and the first two letters from one; `defaultMemberColor()` derives from the user id rather than picking at random, so a phone and a laptop agree. `MEMBER_COLORS` is the commentary palette in a fixed order — fixed because a palette that reordered itself would give the same person a different color on a different device.
 

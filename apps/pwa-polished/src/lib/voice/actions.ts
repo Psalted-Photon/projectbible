@@ -332,7 +332,10 @@ function closeWindow(name: unknown): string {
     return 'Closed the newest window';
   }
   const type = CLOSES[String(name)];
-  const win = type && [...windows].reverse().find((w) => w.contentType === type);
+  // A verse's commentary pill window is "the commentary" too, whichever is newer.
+  const win = type && [...windows].reverse().find(
+    (w) => w.contentType === type || (type === 'commentaries' && w.contentType === 'annotation'),
+  );
   if (win) {
     windowStore.closeWindow(win.id);
     return `Closed ${name}`;

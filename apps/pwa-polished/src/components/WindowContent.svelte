@@ -8,6 +8,7 @@
   // The timeline window's contents.
   import TimelinePane from "./TimelinePane.svelte";
   import CommentaryReader from "./CommentaryReader.svelte";
+  import AnnotationPane from "./AnnotationPane.svelte";
   import JournalWriter from "./JournalWriter.svelte";
   import JournalLockScreen from "./JournalLockScreen.svelte";
   import ByHeartPane from "./byHeart/ByHeartPane.svelte";
@@ -37,6 +38,7 @@
 
   // contentState is one loose shape shared by every window type. Each branch
   // below knows which work it holds, so it narrows the fields it passes on.
+  type AnnotationProps = ComponentProps<typeof AnnotationPane>;
   type IsbeProps = ComponentProps<typeof IsbeContent>;
   type PersonProps = ComponentProps<typeof PersonContent>;
   type NavesProps = ComponentProps<typeof NavesContent>;
@@ -63,6 +65,8 @@
   {/await}
 {:else if panel.contentType === 'commentaries'}
   <CommentaryReader windowId={panel.id} />
+{:else if panel.contentType === 'annotation'}
+  <AnnotationPane windowId={panel.id} view={panel.contentState as AnnotationProps['view']} />
 {:else if panel.contentType === 'journal'}
   <!-- Every way into the journal (J key, search, the calendar, a window
        restored on launch) arrives here, so the sign-in wall and the lock

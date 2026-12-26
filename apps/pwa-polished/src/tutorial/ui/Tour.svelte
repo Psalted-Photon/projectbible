@@ -112,7 +112,7 @@
 
     if (
       !s.anywhere &&
-      (!get(appQuiet) || overlayOpen(s.allowOverlay) || (!s.allowPanes && anyPaneOpen()))
+      (!get(appQuiet) || overlayOpen() || (!s.allowPanes && anyPaneOpen()))
     ) {
       showing = false;
       return;

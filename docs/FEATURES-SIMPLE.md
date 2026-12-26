@@ -52,7 +52,7 @@
 ## 7. Commentaries
 - 14 public-domain commentaries: NET Bible Notes, Adam Clarke, John Wesley, John Calvin, KingComments, A.T. Robertson, Albert Barnes, E.W. Bullinger, Family Bible Notes, Abbott, Thomas Aquinas (Catena Aurea), Matthew Henry, Jamieson-Fausset-Brown, Charles Spurgeon
 - Per-author color and badge
-- Markers in the text
+- Markers in the text, opening a small window for that verse
 - Filter by author
 - Open in its own pane
 - Clickable references

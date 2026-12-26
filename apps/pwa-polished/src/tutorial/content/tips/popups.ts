@@ -1,6 +1,6 @@
 /**
  * Dots inside the reader's popups: highlight, share and its card designer, a
- * note, a footnote, the annotation sheet, the Translation card and the
+ * note, a footnote, the commentary and cross-reference window, the Translation card and the
  * interlinear layers. They only show while that popup is open, because only
  * then is there anything on top to put them on.
  */
@@ -137,30 +137,30 @@ export const POPUP_TIPS: Tip[] = [
     body: 'Jump to this passage. The trail in the top bar brings you back.',
   },
 
-  // The cross-reference and commentary sheet
+  // The cross-reference and commentary window
   {
     id: 'sheet-tabs',
     area,
     // The last tab itself: the tab row stretches across the whole header, so its
     // own corner sits out by the verse title.
-    target: '.annotation-panel.open .panel-tabs .tab-btn:last-child',
+    target: '.panel-annotation .panel-tabs .tab-btn:last-child',
     title: 'Two tabs',
     body: 'Switch between cross-references and commentary for this verse.',
   },
   {
     id: 'sheet-passage',
     area,
-    target: '.annotation-panel.open .ref-link-btn',
+    target: '.panel-annotation .ref-link-btn',
     title: 'A linked passage',
-    body: 'Tap to preview the verse at the bottom of the sheet.',
+    body: 'Tap to preview the verse at the bottom of the window.',
   },
   {
-    // The preview in both the cross-reference and the book introduction sheets.
+    // The preview in both the cross-reference window and the book introduction.
     id: 'sheet-preview',
     area,
     target: '.pill-card .pill-verse-text',
     title: 'Go there',
-    body: 'Tap the preview to open this passage in the reader. The trail in the top bar brings you back to this sheet.',
+    body: 'Tap the preview to open this passage in the reader. The trail in the top bar brings you back to this spot.',
   },
 
   // The card a whole verse's Translation button opens

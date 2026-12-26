@@ -80,12 +80,6 @@ export interface TourStep {
    */
   anywhere?: boolean;
 
-  /**
-   * The one popup this step lives in (a selector from `OVERLAYS` in
-   * engine/watch). Any other popup hides the tour until it closes.
-   */
-  allowOverlay?: string;
-
   /** Label for the Next button. */
   nextLabel?: string | ((ctx: StepContext) => string);
 

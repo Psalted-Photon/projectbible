@@ -111,7 +111,13 @@
   import { userProfileStore } from "../stores/userProfileStore";
   import { profileModalStore } from "../stores/profileModalStore";
   import { showNotice } from "../stores/noticeStore";
-  import AnnotationPanel from "./AnnotationPanel.svelte";
+  import {
+    openAnnotationWindow,
+    registerAnnotationReader,
+    type AnnotationOrigin,
+    type AnnotationTab,
+    type AnnotationView,
+  } from "../lib/annotationWindow";
   import AuthorPill from "./AuthorPill.svelte";
   import HighlightModal from "./HighlightModal.svelte";
   import ShareModal from "./ShareModal.svelte";
@@ -630,20 +636,6 @@
     bookIntroPanelOpen = true;
   }
 
-  // Annotation panel state
-  let annotationPanelOpen = false;
-  let annotationPanelVerse = 0;
-  let annotationPanelBook = "";
-  let annotationPanelChapter = 0;
-  let annotationPanelTab: "references" | "commentary" = "references";
-  let annotationPanelTsk: TskEntry[] = [];
-  let annotationPanelCommentary: CommentaryEntry[] = [];
-  let annotationPanelTargetAuthor = '';
-
-  // Reopen annotation panel after walking a crumb back to it
-  let _reopenAnnotationVerse: number | null = null;
-  let _reopenAnnotationTab: 'references' | 'commentary' = 'commentary';
-  let _reopenAnnotationAuthor = '';
   // Local scroll target for window panes (replaces global navigationStore.scrollTargetVerse)
   let _windowScrollTarget: number | null = null;
   // A window's restoreScroll: the exact spot a crumb in its own trail saved.
@@ -799,22 +791,7 @@
    * commentary links could never reach the first one again.
    */
   type ReaderOrigin =
-    | {
-        surface: 'annotation';
-        book: string;
-        chapter: number;
-        verse: number;
-        tab: 'references' | 'commentary';
-        /**
-         * The tab showing when you left, which is not the one it opened on if
-         * you switched. `tab` stays the opened one, so the icon you tapped is
-         * the one breathing again. Missing on crumbs saved before it was kept.
-         */
-        shownTab?: 'references' | 'commentary';
-        author: string;
-        /** How far down the panel was read, so it comes back at that spot. */
-        scrollTop: number;
-      }
+    | AnnotationOrigin
     | {
         surface: 'bookIntro';
         book: string;
@@ -824,55 +801,53 @@
         scrollTop?: number;
       };
 
-  let annotationPanelRef: AnnotationPanel | null = null;
   let bookIntroPanelRef: BookIntroPanel | null = null;
-  let _reopenAnnotationScrollTop = 0;
-  let _reopenAnnotationShownTab: 'references' | 'commentary' = 'commentary';
 
-  /**
-   * Is this icon the one whose panel is currently open?
-   *
-   * Marking the verse on the way back was the wrong cue — the mark means "start
-   * reading here", and you were not being sent there to read. The icon itself
-   * breathing while its panel is up says "this is the one you tapped" without
-   * borrowing a signal that means something else.
-   */
-  function isOpenAnnotation(
-    book: string,
-    chapter: number,
-    verse: number,
-    tab: 'references' | 'commentary',
-    author = '',
-  ): boolean {
-    return (
-      annotationPanelOpen &&
-      annotationPanelBook === book &&
-      annotationPanelChapter === chapter &&
-      annotationPanelVerse === verse &&
-      annotationPanelTab === tab &&
-      annotationPanelTargetAuthor === author
-    );
+  // ── The commentary and cross-reference window ────────────────────────────
+  // It opens from the pills and ◆s in the text; see lib/annotationWindow.ts.
+
+  /** This reader's name to that window. Harmony panes have one too, though they keep no trail. */
+  const annotationReaderId = windowId ?? MAIN_READER;
+
+  /** What the window is showing, while it is open on a mark in this reader. */
+  $: annotationView = ($windowStore.find((w) => w.contentType === 'annotation')?.contentState ??
+    null) as AnnotationView | null;
+
+  function markKey(book: string, chapter: number, verse: number, tab: AnnotationTab, author = ''): string {
+    return `${annotationKey(book, chapter, verse)}:${tab}:${author}`;
   }
 
-  type AnnotationOrigin = Extract<ReaderOrigin, { surface: 'annotation' }>;
-
   /**
-   * The commentary panel as it is now, for a crumb to save: the tab showing
-   * (asked of the panel, since switching tabs happens inside it) and how far
-   * down it was read.
+   * The mark the window was opened from, which glows while it is open: "this is
+   * the one you tapped". The verse itself is never marked for it, because that
+   * mark means "start reading here". A string, so dragging the window's edge,
+   * which writes to the store all the way, leaves the page alone.
    */
-  function annotationOrigin(): AnnotationOrigin {
-    return {
-      surface: 'annotation',
-      book: annotationPanelBook,
-      chapter: annotationPanelChapter,
-      verse: annotationPanelVerse,
-      tab: annotationPanelTab,
-      shownTab: annotationPanelRef?.currentTab() ?? annotationPanelTab,
-      // Kept so the badge you actually tapped can be identified on the way back.
-      author: annotationPanelTargetAuthor,
-      scrollTop: annotationPanelRef?.bodyScrollTop() ?? 0,
-    };
+  $: openMark =
+    annotationView?.readerId === annotationReaderId
+      ? markKey(annotationView.book, annotationView.chapter, annotationView.verse, annotationView.tab, annotationView.author)
+      : '';
+
+  function openAnnotation(
+    verse: number,
+    tab: AnnotationTab,
+    book: string,
+    chapter: number,
+    author = '',
+    shownTab: AnnotationTab = tab,
+    scrollTop: number | null = null,
+  ): void {
+    openAnnotationWindow({
+      readerId: annotationReaderId,
+      book,
+      chapter,
+      verse,
+      tab,
+      author,
+      authors: selectedCommentaryAuthors,
+      shownTab,
+      scrollTop,
+    });
   }
 
   /** The crumb's icon is for the tab that comes back. */
@@ -880,31 +855,46 @@
     return (origin.shownTab ?? origin.tab) === 'commentary' ? 'commentary' : 'crossref';
   }
 
-  function handleAnnotationNavigateTo(e: CustomEvent<{ book: string; chapter: number; verse: number }>) {
-    const { book, chapter, verse } = e.detail;
-    const origin = annotationOrigin();
-    annotationPanelOpen = false;
-    // Anchored to the verse the panel was opened on. The panel stays open
-    // while the reader scrolls, so by the time a link inside it is tapped the
-    // reader can be a long way from the icon that opened it.
+  /**
+   * A link tapped in the window. The window stays open, so the crumb keeps what
+   * it was showing: walking back puts it on that verse, at that spot.
+   *
+   * The crumb stands on the verse the mark is on, however far the reader has
+   * scrolled since. But when the crumb before it was left by this same verse's
+   * links, the reader is already somewhere one of them led, and going back
+   * should return there.
+   */
+  function followAnnotation(to: { book: string; chapter: number; verse: number }, origin: AnnotationOrigin): void {
+    const last = trailId ? get(trailFor(trailId).navTrail).at(-1) : undefined;
+    const from = last?.origin as AnnotationOrigin | undefined;
+    const alreadyFollowing =
+      from?.surface === 'annotation' &&
+      from.book === origin.book &&
+      from.chapter === origin.chapter &&
+      from.verse === origin.verse;
     pushCrumb(
       annotationCrumbKind(origin),
       origin,
-      { book: annotationPanelBook, chapter: annotationPanelChapter, verse: annotationPanelVerse },
+      alreadyFollowing ? undefined : { book: origin.book, chapter: origin.chapter, verse: origin.verse },
     );
     if (windowId) {
-      _windowScrollTarget = verse;
-      windowStore.updateContentState(windowId, { book, chapter, highlightedVerse: null });
+      _windowScrollTarget = to.verse;
+      windowStore.updateContentState(windowId, { book: to.book, chapter: to.chapter, highlightedVerse: null });
     } else {
-      navigationStore.navigateTo(currentTranslation, book, chapter, verse);
+      navigationStore.navigateTo(currentTranslation, to.book, to.chapter, to.verse);
     }
   }
 
+  onMount(() =>
+    registerAnnotationReader(annotationReaderId, {
+      translation: () => currentTranslation,
+      follow: followAnnotation,
+    }),
+  );
+
   /**
-   * Put back whatever panel the crumb we just returned to was showing.
-   *
-   * The reopen is deferred to the chapter load, because the panel needs the
-   * chapter's annotations in memory before it can render them.
+   * Put back whatever the crumb we just returned to was showing. The
+   * annotation window loads its own entries, so it need not wait for the chapter.
    */
   function restoreReaderOrigin(origin: ReaderOrigin): void {
     if (origin.surface === 'bookIntro') {
@@ -921,41 +911,27 @@
       tick().then(() => bookIntroPanelRef?.scrollBodyTo(top));
       return;
     }
-    _reopenAnnotationVerse = origin.verse;
-    _reopenAnnotationTab = origin.tab;
-    _reopenAnnotationAuthor = origin.author;
-    _reopenAnnotationScrollTop = origin.scrollTop ?? 0;
-    _reopenAnnotationShownTab = origin.shownTab ?? origin.tab;
-    // Same problem for the commentary panel: with its chapter already on
-    // screen and its annotations already loaded, open it now. Otherwise the
-    // chapter load opens it once the annotations are in.
-    tick().then(() => {
-      if (
-        _reopenAnnotationVerse !== null &&
-        !loading &&
-        chapters.some((c) => c.book === origin.book && c.chapter === origin.chapter)
-      ) {
-        void reopenAnnotationFromCrumb(origin.book, origin.chapter);
-      }
-    });
+    openAnnotation(
+      origin.verse,
+      origin.tab,
+      origin.book,
+      origin.chapter,
+      origin.author,
+      origin.shownTab ?? origin.tab,
+      origin.scrollTop ?? 0,
+    );
   }
 
-  // The commentary and intro panels, for a crumb to save as you leave by the
-  // trail — so it brings back what is open now, not what was open when you
-  // first came. Registered under this reader's own trail.
+  // The introduction sheet and the annotation window, for a crumb to save as
+  // you leave by the trail — so it brings back what is open now, not what was
+  // open when you first came. The window counts only while you are still in the
+  // chapter it is about; anywhere else it is just a window left open. It stays
+  // open either way. Registered under this reader's own trail.
   onMount(() => {
     if (!trailId) return;
     return registerScreenSurface({
       priority: 1,
       capture: () => {
-        if (annotationPanelOpen) {
-          const origin = annotationOrigin();
-          return {
-            kind: annotationCrumbKind(origin),
-            origin,
-            anchor: { book: annotationPanelBook, chapter: annotationPanelChapter, verse: annotationPanelVerse },
-          };
-        }
         if (bookIntroPanelOpen) {
           const origin: ReaderOrigin = {
             surface: 'bookIntro',
@@ -965,10 +941,18 @@
           };
           return { kind: 'library', origin };
         }
+        const here = readPosition() ?? { book: currentBook, chapter: currentChapter };
+        const v = annotationView;
+        if (v?.readerId === annotationReaderId && v.book === here.book && v.chapter === here.chapter) {
+          const { book, chapter, verse, tab, shownTab, author } = v;
+          const origin: AnnotationOrigin = {
+            surface: 'annotation', book, chapter, verse, tab, shownTab, author, scrollTop: v.scrollTop ?? 0,
+          };
+          return { kind: annotationCrumbKind(origin), origin, anchor: { book, chapter, verse } };
+        }
         return null;
       },
       close: () => {
-        annotationPanelOpen = false;
         bookIntroPanelOpen = false;
       },
     }, trailId);
@@ -2519,12 +2503,6 @@
           _windowScrollTarget = null;
           loadChapter(currentTranslation, currentBook, currentChapter, true, scrollVerse);
         }
-      } else if (_reopenAnnotationVerse !== null) {
-        // Chapter already in DOM (e.g. already appended by infinite scroll) — open panel directly
-        // The author goes back too, so the badge you originally tapped is the
-        // one identified again — the old return payload dropped it, which left
-        // the panel scrolled to the top with no idea which author you meant.
-        void reopenAnnotationFromCrumb(currentBook, currentChapter);
       }
     }
   }
@@ -3341,11 +3319,6 @@
       await loadAnnotations(book, chapter);
       if (ticket !== loadChapterTicket) return; // overtaken while loading annotations
 
-      // Re-open annotation panel if user navigated back via the floating Back button
-      if (_reopenAnnotationVerse !== null) {
-        void reopenAnnotationFromCrumb(book, chapter);
-      }
-
       // Load and apply persisted highlights
       await loadAndApplyHighlights(book, chapter);
       if (ticket !== loadChapterTicket) return; // overtaken while loading highlights
@@ -3635,37 +3608,6 @@
       return 'translation-font-hebrew';
     }
     return '';
-  }
-
-  /**
-   * Reopen the panel a crumb came from, on the tab that was showing and at the
-   * spot in it you had read to. Opening queues the panel's own scroll to the
-   * top (or to an author), which used to run after the saved spot was put back
-   * and wipe it out; once it is open, restoreView calls that scroll off. A
-   * saved spot at the very top goes through it too, or the author jump wins.
-   */
-  async function reopenAnnotationFromCrumb(book: string, chapter: number) {
-    const verse = _reopenAnnotationVerse;
-    if (verse === null) return;
-    const top = _reopenAnnotationScrollTop;
-    const shown = _reopenAnnotationShownTab;
-    openAnnotationPanel(verse, _reopenAnnotationTab, book, chapter, _reopenAnnotationAuthor);
-    _reopenAnnotationVerse = null;
-    _reopenAnnotationAuthor = '';
-    _reopenAnnotationScrollTop = 0;
-    await tick();
-    await annotationPanelRef?.restoreView(shown, top);
-  }
-
-  function openAnnotationPanel(verse: number, tab: "references" | "commentary", book = currentBook, chapter = currentChapter, targetAuthor = '') {
-    annotationPanelVerse = verse;
-    annotationPanelBook = book;
-    annotationPanelChapter = chapter;
-    annotationPanelTab = tab;
-    annotationPanelTargetAuthor = targetAuthor;
-    annotationPanelTsk = tskByVerse.get(annotationKey(book, chapter, verse)) ?? [];
-    annotationPanelCommentary = commentaryByVerse.get(annotationKey(book, chapter, verse)) ?? [];
-    annotationPanelOpen = true;
   }
 
   // Opening a chapter starts the reader over with just that chapter, so the
@@ -7600,23 +7542,6 @@
   on:openCloud={(e) => openCloudFor(e.detail.book)}
 />
 
-<AnnotationPanel
-  bind:this={annotationPanelRef}
-  bind:open={annotationPanelOpen}
-  book={annotationPanelBook}
-  chapter={annotationPanelChapter}
-  verse={annotationPanelVerse}
-  tskEntries={annotationPanelTsk}
-  commentaryEntries={annotationPanelCommentary}
-  initialTab={annotationPanelTab}
-  targetAuthor={annotationPanelTargetAuthor}
-  panelLeft={readerLeft}
-  panelWidth={readerBoxWidth}
-  on:close={() => (annotationPanelOpen = false)}
-  on:navigateTo={handleAnnotationNavigateTo}
-/>
-
-
 {#if bubblesOpen}
   <BubbleView top={navBarHeight} />
 {/if}
@@ -7854,21 +7779,21 @@
                         initials={getAuthorInitials(author)}
                         title={author}
                         interactive
-                        breathing={isOpenAnnotation(chapterData.book, chapterData.chapter, verse, 'commentary', author)}
-                        on:select={() => openAnnotationPanel(verse, 'commentary', chapterData.book, chapterData.chapter, author)}
+                        breathing={openMark === markKey(chapterData.book, chapterData.chapter, verse, 'commentary', author)}
+                        on:select={() => openAnnotation(verse, 'commentary', chapterData.book, chapterData.chapter, author)}
                       />
                     {/each}
                   {/if}
                   {#if showReferences && tskByVerse.has(annotationKey(chapterData.book, chapterData.chapter, verse))}
                     <span
                       class="anno-ref"
-                      class:anno-breathing={isOpenAnnotation(chapterData.book, chapterData.chapter, verse, 'references')}
+                      class:anno-breathing={openMark === markKey(chapterData.book, chapterData.chapter, verse, 'references')}
                       style="color:{TSK_COLOR}"
                       title="TSK cross-references"
                       role="button"
                       tabindex="0"
-                      on:click|stopPropagation={() => openAnnotationPanel(verse, 'references', chapterData.book, chapterData.chapter)}
-                      on:keypress|stopPropagation={() => openAnnotationPanel(verse, 'references', chapterData.book, chapterData.chapter)}
+                      on:click|stopPropagation={() => openAnnotation(verse, 'references', chapterData.book, chapterData.chapter)}
+                      on:keypress|stopPropagation={() => openAnnotation(verse, 'references', chapterData.book, chapterData.chapter)}
                     >◆</span>
                   {/if}
                   {#if showArt && artByVerse.has(annotationKey(chapterData.book, chapterData.chapter, verse))}

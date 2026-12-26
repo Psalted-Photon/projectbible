@@ -1,8 +1,13 @@
 <script lang="ts">
-  import { createEventDispatcher, tick } from "svelte";
+  /**
+   * One verse's commentary and cross-references: the inside of the window a
+   * commentary pill or a ◆ opens. See lib/annotationWindow.ts for how it opens
+   * and why there is only one.
+   */
+  import { onDestroy, tick } from "svelte";
   import { get } from "svelte/store";
-  import type { CommentaryEntry } from "../adapters/CommentaryStore";
-  import type { TskEntry } from "../adapters/TskReferenceStore";
+  import { IndexedDBCommentaryStore, type CommentaryEntry } from "../adapters/CommentaryStore";
+  import { IndexedDBTskReferenceStore, type TskEntry } from "../adapters/TskReferenceStore";
   import { renderVersePreviewHtml } from "../lib/verseRendering";
   import { verseAtEnglishRef } from '../lib/companion';
   import { landingIn } from '../lib/versification';
@@ -13,166 +18,116 @@
   import { linkifyCommentaryRefs } from "../lib/linkifyCommentaryRefs";
   import { sanitizePackHtml } from "../lib/sanitizePackHtml";
   import { navigationStore } from "../stores/navigationStore";
-  import { fixedOrigin } from "../lib/fixedOrigin";
+  import { windowStore } from "../lib/stores/windowStore";
+  import { annotationReader, type AnnotationTab, type AnnotationView } from "../lib/annotationWindow";
   import AuthorPill from "./AuthorPill.svelte";
-  import { mountStep } from "../lib/back/backList";
-  import CloseX from "./CloseX.svelte";
+  import { mountStep, whileMounted } from "../lib/back/backList";
   import ReadAloudTextButton from "./ReadAloudTextButton.svelte";
   import { commentaryParagraphs } from "../lib/tts/speechText";
   import { showOriginalWordAt } from "./OriginalWordPopup.svelte";
 
-  export let open = false;
-  export let book = "";
-  export let chapter = 0;
-  export let verse = 0;
-  export let tskEntries: TskEntry[] = [];
-  export let commentaryEntries: CommentaryEntry[] = [];
-  export let initialTab: "references" | "commentary" = "references";
-  // Which commentary author to scroll to when the panel opens ('' = scroll to top only)
-  export let targetAuthor: string = '';
-  /** The reader's box in viewport coordinates, so the sheet tracks it instead of
-      spanning the whole screen when a window is docked left or right. */
-  export let panelLeft = 0;
-  export let panelWidth = 0;
+  export let windowId: string;
+  export let view: Partial<AnnotationView> | undefined;
 
-  // The sheet is `position: fixed`, but what that resolves against depends on the
-  // theme — see lib/fixedOrigin.ts. panelLeft arrives in viewport coordinates, so
-  // rebase it onto whatever box we are actually being placed in.
-  let sheetEl: HTMLDivElement;
-  let originLeft = 0;
-  // Re-measure whenever the reader moves or the sheet is shown; a theme change
-  // swaps the containing block out from under us, and opening is the first point
-  // at which that could have happened unnoticed.
-  $: if (sheetEl) {
-    void panelLeft; void panelWidth; void open;
-    originLeft = fixedOrigin(sheetEl).left;
-  }
-  // Until the reader has been measured, stay full-bleed rather than collapsing to
-  // zero width on the first paint.
-  $: sheetStyle =
-    panelWidth > 0
-      ? `left:${panelLeft - originLeft}px; width:${panelWidth}px; right:auto;`
-      : '';
+  const commentaryStore = new IndexedDBCommentaryStore();
+  const tskStore = new IndexedDBTskReferenceStore();
 
-  // ——— Internal display state (list mode) ———
-  let displayBook = book;
-  let displayChapter = chapter;
-  let displayVerse = verse;
-  let displayTskEntries: TskEntry[] = tskEntries;
-  let displayCommentaryEntries: CommentaryEntry[] = commentaryEntries;
+  // What is on the page. It changes all at once, when the next verse's entries
+  // are in, so switching verses never shows an empty window.
+  let displayBook = '';
+  let displayChapter = 0;
+  let displayVerse = 0;
+  let displayTskEntries: TskEntry[] = [];
+  let displayCommentaryEntries: CommentaryEntry[] = [];
+  let activeTab: AnnotationTab = 'references';
+  let ready = false;
 
   let bodyEl: HTMLDivElement | null = null;
 
   /**
-   * A tapped reference's verse, shown over the bottom of the sheet. Tapping it
+   * A tapped reference's verse, shown over the bottom of the window. Tapping it
    * goes there in the reader itself, with the usual start-here mark and a crumb
-   * back, rather than into a cut-down copy of the chapter inside the sheet.
+   * back, rather than into a cut-down copy of the chapter inside the window.
    */
   let pillPreview: { book: string; chapter: number; verse: number; text: string } | null = null;
+  /** The translation the previewed verse was read in. */
+  let previewTranslation = '';
 
-  let panelLoading = false;
-  let lastPropsKey = '';
-  let lastTargetAuthor = '';
-
-  /**
-   * How far down the panel is scrolled, and how to put it back.
-   *
-   * A long commentary is read by scrolling, so a link tapped near the bottom of
-   * one should come back to that spot rather than to the top of the article.
-   */
-  export function bodyScrollTop(): number {
-    return bodyEl?.scrollTop ?? 0;
+  // ——— Showing a verse ———
+  // Every open bumps `seq`. The scroll and tab saved below land in the same
+  // state without bumping it, so they never come back around as an open.
+  let shownSeq = 0;
+  let showTicket = 0;
+  $: if (view?.seq && view.seq !== shownSeq) {
+    shownSeq = view.seq;
+    void show(view as AnnotationView);
   }
 
-  /** Which tab is showing: the one you switched to, not the one it opened on. */
-  export function currentTab(): "references" | "commentary" {
-    return activeTab;
-  }
-
-  /**
-   * Put the panel back the way a crumb saved it, on the tab that was showing
-   * and at the spot read to. Called once it has opened, by which time opening
-   * has queued its own scroll to the top (or to an author); that is called
-   * off here, because it ran after the saved spot and wiped it out.
-   */
-  export async function restoreView(tab: "references" | "commentary", top: number): Promise<void> {
-    scrollTurn++;
-    activeTab = tab;
+  async function show(v: AnnotationView): Promise<void> {
+    const ticket = ++showTicket;
+    clearTimeout(scrollTimer);
+    pillPreview = null;
+    const [entries, tsk] = await Promise.all([
+      commentaryStore.getChapterCommentary(v.book, v.chapter),
+      tskStore.getVerseReferences(v.book, v.chapter, v.verse),
+    ]);
+    if (ticket !== showTicket) return;
+    displayBook = v.book;
+    displayChapter = v.chapter;
+    displayVerse = v.verse;
+    displayTskEntries = tsk;
+    displayCommentaryEntries = entries.filter((e) => e.verseStart === v.verse && v.authors.includes(e.author));
+    activeTab = v.shownTab;
+    ready = true;
     await tick();
-    if (bodyEl) bodyEl.scrollTop = top;
+    if (ticket !== showTicket || !bodyEl) return;
+    if (v.scrollTop !== null) bodyEl.scrollTop = v.scrollTop;
+    else scrollToTarget(v.author);
   }
 
-  /** Bumped by each scroll queued below, and by a crumb putting the panel back, so only the latest one runs. */
-  let scrollTurn = 0;
-
-  /** Scroll to the top, or to an author, once the newly opened content is on the page. */
-  function queueScrollToTarget(author: string) {
-    const turn = ++scrollTurn;
-    tick().then(() => {
-      if (turn === scrollTurn) scrollToTarget(author);
-    });
-  }
-
-  /** Scrolls the panel body to the top, then (if an author is given) into that author's section. */
+  /** Scrolls the body to the top, then (if an author is given) into that author's section. */
   function scrollToTarget(author: string) {
     if (!bodyEl) return;
     bodyEl.scrollTop = 0;
     if (!author) return;
-    const id = authorToId(author);
-    const el = bodyEl.querySelector(`#${id}`) as HTMLElement | null;
-    el?.scrollIntoView({ block: 'start' });
+    const el = bodyEl.querySelector<HTMLElement>(`#${authorToId(author)}`);
+    if (el) bodyEl.scrollTop = el.getBoundingClientRect().top - bodyEl.getBoundingClientRect().top;
   }
 
-  // Sync display state from props whenever the source verse changes or panel re-opens.
-  $: {
-    const key = open ? `${book}:${chapter}:${verse}` : '';
-    if (open && key !== lastPropsKey) {
-      lastPropsKey = key;
-      lastTargetAuthor = targetAuthor; // capture so secondary block doesn't double-fire
-      pillPreview = null;
-      displayBook = book;
-      displayChapter = chapter;
-      displayVerse = verse;
-      displayTskEntries = tskEntries;
-      displayCommentaryEntries = commentaryEntries;
-      // Bug 1: always reset scroll; Bug 2: jump to clicked author if provided
-      queueScrollToTarget(targetAuthor);
-    } else if (!open && lastPropsKey !== '') {
-      lastPropsKey = '';
-      lastTargetAuthor = '';
-      pillPreview = null;
-    }
+  // The spot read to and the tab showing are kept in the window's state: moving
+  // it to another edge builds this again, and so does a relaunch.
+  let scrollTimer: ReturnType<typeof setTimeout> | undefined;
+  function handleScroll() {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      if (bodyEl) windowStore.updateContentState(windowId, { scrollTop: bodyEl.scrollTop });
+    }, 200);
+  }
+  onDestroy(() => clearTimeout(scrollTimer));
+
+  function pickTab(tab: AnnotationTab) {
+    activeTab = tab;
+    windowStore.updateContentState(windowId, { shownTab: tab });
   }
 
-  // Secondary reactive: same verse but a different author icon was clicked
-  $: if (open && targetAuthor !== lastTargetAuthor) {
-    lastTargetAuthor = targetAuthor;
-    queueScrollToTarget(targetAuthor);
+  // ——— Following a reference ———
+  /** The reader this verse's mark is in, which is where its links go. */
+  function reader() {
+    return annotationReader(view?.readerId ?? '');
   }
 
-  /** The translation the pill's verse was read in. */
-  let previewTranslation = '';
-
-  let activeTab: "references" | "commentary" = initialTab;
-  $: if (open) activeTab = initialTab;
-
-  const dispatch = createEventDispatcher<{ close: void; navigateTo: { book: string; chapter: number; verse: number } }>();
-
-  function close() {
-    dispatch("close");
-  }
-
-  function handleBackdropClick(e: MouseEvent) {
-    if (e.target === e.currentTarget) close();
+  function readerTranslation(): string {
+    return reader()?.translation() ?? get(navigationStore).translation;
   }
 
   async function handleRefClick(ref: string) {
     const target = parseRefString(ref, displayBook, displayChapter);
     if (!target) return;
-    const savedScrollTop = bodyEl?.scrollTop ?? 0;
-    panelLoading = true;
-    const translation = get(navigationStore).translation;
+    const ticket = showTicket;
+    const translation = readerTranslation();
     const text = await verseAtEnglishRef(translation, target.book, target.chapter, target.verse);
+    // Another mark was tapped meanwhile: this is no longer its preview.
+    if (ticket !== showTicket) return;
     previewTranslation = translation;
     pillPreview = {
       book: target.book,
@@ -180,30 +135,37 @@
       verse: target.verse,
       text,
     };
-    panelLoading = false;
-    await tick();
-    if (bodyEl) bodyEl.scrollTop = savedScrollTop;
   }
 
-  /** Go to the previewed verse in the reader. The reader closes the sheet and leaves a crumb. */
+  /** Go to the previewed verse in the reader, which leaves a crumb back to this spot. */
   function handlePillClick() {
-    if (!pillPreview) return;
+    if (!pillPreview || !view) return;
     // The reference is in English numbering; the reader lands where its text keeps it.
-    const { book: toBook, chapter: toChapter, verse: toVerse } = landingIn(get(navigationStore).translation, pillPreview);
+    const { book, chapter, verse } = landingIn(readerTranslation(), pillPreview);
     pillPreview = null;
-    dispatch('navigateTo', { book: toBook, chapter: toChapter, verse: toVerse });
+    reader()?.follow(
+      { book, chapter, verse },
+      {
+        surface: 'annotation',
+        book: displayBook,
+        chapter: displayChapter,
+        verse: displayVerse,
+        tab: view.tab ?? activeTab,
+        shownTab: activeTab,
+        author: view.author ?? '',
+        scrollTop: bodyEl?.scrollTop ?? 0,
+      },
+    );
   }
 
   function dismissPill() {
     pillPreview = null;
   }
 
-  // The phone's Back closes the verse preview first, then the sheet, as taps
-  // outside them do.
-  const backPanel = mountStep(close);
-  $: backPanel.set(open);
+  // The phone's Back closes the verse preview first, then the window.
+  whileMounted(() => windowStore.closeWindow(windowId));
   const backPill = mountStep(dismissPill);
-  $: backPill.set(open && !!pillPreview);
+  $: backPill.set(!!pillPreview);
 
   // Event delegation for commentary-ref spans injected by linkifyCommentaryRefs.
   function handleCommentaryBodyClick(e: MouseEvent | KeyboardEvent) {
@@ -263,7 +225,7 @@
 
   // ——— Read Aloud ———
   // Every commentator shown for this verse, in the order shown, then it stops.
-  // Closing the sheet leaves it playing; the floating player has the controls.
+  // Closing the window leaves it playing; the floating player has the controls.
   $: readTitle = `Commentary · ${displayBook} ${displayChapter}:${displayVerse}`;
 
   function readParagraphs(): string[] {
@@ -279,20 +241,14 @@
   }
 </script>
 
-<!-- Backdrop (click-away to close) -->
-{#if open}
-  <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
-  <div class="panel-backdrop" on:click={handleBackdropClick}></div>
-{/if}
-
-<div class="annotation-panel" class:open bind:this={sheetEl} style={sheetStyle}>
+<div class="annotation-pane">
   <!-- Header -->
   <div class="panel-header">
     <div class="panel-tabs">
       <button
         class="tab-btn"
         class:active={activeTab === "references"}
-        on:click={() => (activeTab = "references")}
+        on:click={() => pickTab("references")}
       >
         ◆ Refs
         {#if displayTskEntries.length > 0}
@@ -302,7 +258,7 @@
       <button
         class="tab-btn"
         class:active={activeTab === "commentary"}
-        on:click={() => (activeTab = "commentary")}
+        on:click={() => pickTab("commentary")}
       >
         ● Comm
         {#if displayCommentaryEntries.length > 0}
@@ -316,14 +272,11 @@
         <ReadAloudTextButton title={readTitle} paragraphs={readParagraphs} size={17} label="Read this commentary aloud" />
       </span>
     {/if}
-    <CloseX edge on:click={close} />
   </div>
 
   <!-- Content -->
-  <div class="panel-body" bind:this={bodyEl}>
-    {#if panelLoading}
-      <div class="panel-loading show-late">Loading…</div>
-    {:else}
+  <div class="panel-body" bind:this={bodyEl} on:scroll={handleScroll}>
+    {#if ready}
       {#if activeTab === "references"}
         {#if displayTskEntries.length === 0}
           <p class="empty-msg">No TSK cross-references for this verse.<br/><span class="hint">Import the <em>tsk-references.sqlite</em> pack to enable them.</span></p>
@@ -413,39 +366,14 @@
 </div>
 
 <style>
-  .panel-backdrop {
-    position: fixed;
-    inset: 0;
-    background: transparent;
-    z-index: 299;
-    pointer-events: none;
-  }
-
-  .annotation-panel {
-    position: fixed;
-    bottom: 0;
-    /* left/width are overridden inline once the reader has been measured, so the
-       sheet narrows with the text when a window is docked. `right` stays out of
-       it — setting all three would over-constrain the box. */
-    left: 0;
-    width: 100%;
-    height: 52vh;
-    min-height: 280px;
+  .annotation-pane {
+    position: relative;
+    height: 100%;
     background: #1e1e1e;
     color: #e0e0e0;
-    border-radius: 16px 16px 0 0;
-    box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.5);
-    z-index: 300;
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    transform: translateY(100%);
-    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
-    will-change: transform;
-  }
-
-  .annotation-panel.open {
-    transform: translateY(0);
   }
 
   /* ——— Header ——— */
@@ -453,7 +381,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 10px 16px 0;
+    padding: 4px 16px 0;
     border-bottom: 1px solid #333;
     flex-shrink: 0;
   }
@@ -501,6 +429,9 @@
   .panel-title {
     font-size: 12px;
     color: #777;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -525,6 +456,17 @@
     padding: 12px 16px 24px;
     overscroll-behavior: contain;
     font-family: 'Merriweather', Georgia, serif;
+  }
+
+  /* Docked left or right, the window's resize grip lies over a strip of its
+     inner edge. Keep the tabs and the references clear of it. */
+  :global(.panel-right) .panel-header,
+  :global(.panel-right) .panel-body {
+    padding-left: 26px;
+  }
+  :global(.panel-left) .panel-header,
+  :global(.panel-left) .panel-body {
+    padding-right: 26px;
   }
 
   /* ——— References ——— */
@@ -646,14 +588,6 @@
     text-decoration-style: solid;
   }
 
-  /* ——— Loading indicator ——— */
-  .panel-loading {
-    color: #666;
-    font-size: 12px;
-    padding: 8px 0 4px;
-    text-align: center;
-  }
-
   /* ——— Single-verse pill popup ——— */
   .pill-overlay {
     position: absolute;
@@ -664,7 +598,6 @@
     display: flex;
     align-items: flex-end;
     padding: 12px 16px;
-    border-radius: 16px 16px 0 0;
   }
 
   .pill-card {

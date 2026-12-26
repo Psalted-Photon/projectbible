@@ -204,6 +204,7 @@ Each author has a fixed color and a two-letter badge, so once you learn that gre
 ### 7.2 Reading commentary
 
 - **Markers in the text** — verses with commentary carry small colored badges, one per author.
+- **Tap a badge to read it** — that verse's commentary opens in a small window of its own, on the commentator you tapped, with the others you have switched on in the same window. Resize it, move it to another edge, or push it off the edge to close it, like any other window. There is only ever one: tap another badge and it switches to that verse. Follow a reference in it and it stays open.
 - **Filter by author** — pick which commentators you want to see. Everyone else's markers disappear, so you're not wading through fourteen opinions when you want one.
 - **Open in its own pane** — commentary can sit beside the text rather than covering it, so you can read both together.
 - **References are clickable** — every Bible reference inside a commentary is a live link, including shorthand like "v. 14" that depends on the passage you're in. They're colored to match the book being referenced.
@@ -219,7 +220,7 @@ You can also drop **checkpoints** on verses you're working through. They show as
 Built on the *Treasury of Scripture Knowledge*, the classic cross-reference collection.
 
 - **Toggle markers on or off** — a toolbar button shows small gold diamonds on the keywords in a verse that have cross-references.
-- **Tap a marker** to see every passage connected to that word, each one a link.
+- **Tap a marker** to see every passage connected to that verse, each one a link. It opens in the same small window as the commentary badges, on its own tab.
 - **Shorthand is resolved for you** — a reference written "3:14,15" or just "31" is understood relative to the book and chapter you're reading, and lands you in the right place.
 
 ### Connections
