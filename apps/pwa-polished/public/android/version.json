@@ -1,12 +1,12 @@
 {
-  "versionCode": 516868,
-  "versionName": "2026.12.25",
-  "published": "2026-12-25",
-  "notes": "Reading Plans are all new. See your whole plan in color, start M'Cheyne or build your own with even days, time your reading speed, and catch up four ways. Plans you already have are still here, with your progress.",
+  "versionCode": 517237,
+  "versionName": "2026.12.25.2",
+  "published": "2026-12-26",
+  "notes": "Regions are now drawn as areas on the map. Send Judea, Moab or Galatia to the map and it fills in with a border, with its neighbors outlined and named. The book you're reading picks the time period. Towns still get a pin. Reading Plans are all new too, and your existing plans and progress carry over.",
   "apk": {
-    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2026.12.25/irisBible-2026.12.25.apk",
-    "bytes": 987414748,
-    "sha256": "39893d2a3b84d02deaf59981fc85e73b9f481c12b0a784b2d6169722ccdfc94a"
+    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2026.12.25.2/irisBible-2026.12.25.2.apk",
+    "bytes": 987457512,
+    "sha256": "99064a0a369a18c5bddfff7ffbe3b57fc70bf7dabc2a36aa588836dabbf114e1"
   },
   "minAndroid": "7.0"
 }
