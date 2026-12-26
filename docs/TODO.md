@@ -10,14 +10,14 @@ code, not seen on a device.
 
 | # | Item | Size | Status |
 |---|------|------|--------|
-| 1 | Read Aloud stops to load, and lags the screen | Medium | Built and pushed 2026-12-26, not live yet |
+| 1 | Read Aloud stops to load, and lags the screen | Medium | Live 2026-12-26, waiting for the user to try it |
 | 2 | Reading Plans 2.0 | Large | In the app 2026-12-25, waiting for the user to try it |
 | 3 | Ring's Map button opens the real map | Small | Live 2026-12-25, waiting for the user to try it |
 | 4 | Regions drawn as areas, not pins | Large | Live 2026-12-25, waiting for the user to try it |
 | 5 | Quirinius has a bio the ring can't find | Small | Live 2026-12-25, waiting for the user to try it |
 | 6 | KJV rendering pills become links | Small to medium | Live 2026-12-25, waiting for the user to try it |
-| 7 | Mini commentary pill opens a normal window | Medium | Built and pushed 2026-12-26, not live yet |
-| 8 | Read Aloud says references and titles properly | Medium | Not started |
+| 7 | Mini commentary pill opens a normal window | Medium | Live 2026-12-26, waiting for the user to try it |
+| 8 | Read Aloud says references and titles properly | Medium | Live 2026-12-26, waiting for the user to try it |
 
 Items that go together: 1 and 8 both touch commentary reading but not the same code.
 
@@ -242,24 +242,22 @@ in `docs/FEATURES-REFERENCE.md`, section 10.4. The old sheet is gone.
 - A short pause before and after a reference.
 - A pause after a title, before the commentary starts.
 
-**Today** (`lib/tts/speechText.ts`)
-- Only Bullinger's "#Joh 3:16|" style gets its full book name. Every other reference
-  goes to the voice exactly as written, colon included. Whether any voice still says
-  "colon" was not tested.
-- The commentator's name is its own paragraph and gets a 0.7 second pause.
-- Titles inside the text get none. The packs mark them with blank lines, and `tidy`
-  turns blank lines into spaces, so "BORN AGAIN" runs straight into "The Lord does
-  not respond". This affects KingComments, Adam Clarke, Aquinas, most of Matthew Henry
-  and about half of Luther.
+**Built 2026-12-26.** Typechecked, built, and run over every commentary and devotional; not
+heard in a voice yet. How it works is in `docs/FEATURES-REFERENCE.md`, section 16.9.
+- Covers every short form, ranges, lists, "v. 3", "ch. iv. 6", "6:25ff." and Matthew
+  Henry's Roman numerals ("Rev. ii. 13"), about 29,000 of them.
+- Nine colons are left in all the packs, eight of them numbers stuck to a Greek word in
+  Robertson.
+- A title, and the commentator's name, gets 1.2 seconds after it. A paragraph gets 0.7.
+- Titles in capitals are read in ordinary letters, and "(II)" is "part two".
+- Adam Clarke's own "Verse 3" line is skipped, since the verse was just announced.
+- Only what is spoken changed, never the text on screen.
 
-**Change**
-- Find references with `findRefs` (`lib/bibleRefs.ts`), which already powers the links
-  on screen, and say them with `spokenBookName` ("First John").
-- Cover ranges ("3:15-17" is "three fifteen to seventeen"), lists ("3:15; 4:2"),
-  "v. 3" as "verse 3", and forms with a period ("Rom. 8:28", "Ps. 119:5"), which the
-  commentary matcher doesn't catch today.
-- Turn blank lines into paragraph breaks, with a longer pause after a title.
+**For the user to check by ear**
+- The pause before a reference is always there, so "as Jesus says in, John three three" has
+  one after "in". There are about 37,000 of those.
+- Chapters like 20 with a low verse are "Psalm twenty, verse five", so it isn't heard as 25.
 
-**Watch for:** only change what is spoken, never the text on screen. Short forms that
-are also words ("Is", "Am", "So", "He") must only count when a chapter and verse
-follow. Devotionals use the same function, so they improve too.
+**Left open**
+- The ends of half verses are dropped: "3:4a" is "three four".
+- Classical works ("Thucyd. iii. 31") are read as written.

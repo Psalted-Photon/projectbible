@@ -855,6 +855,10 @@ The app icon spins whenever the engine is generating audio — `BrandSpinner.sve
 
 Speech text comes from `extractSpeechText()`, `src/lib/verseRendering.ts` — footnotes and cross-references are dropped entirely rather than read aloud, using the same `findNoteEnd()` boundary logic as the HTML renderer so the two can't disagree. Chapter announcements are built from `spokenBookName()`, `src/lib/bibleData.ts`.
 
+**Commentaries and devotionals** go through `src/lib/tts/speechText.ts`, which cuts the stored text into paragraphs at block elements, `<br>` and blank lines. A paragraph that is a title is passed as `{ title }` and gets `TITLE_GAP` (1.2 s) after it instead of `PARAGRAPH_GAP` (0.7 s). The packs don't mark titles, so `isTitle()` goes by all capitals or every main word capitalized. A missing full stop is not enough, because of the poetry.
+
+**References are said as words** by `sayReferences()`, `src/lib/tts/spokenRefs.ts`: "(Jn 3:15)" is "John three fifteen" with a comma's pause on each side. It is separate from `findRefs` because it reads shapes the links don't: Roman numerals, "v. 3", "ch. iv. 6", "ff.", "Rom. 8:28". Short forms that are also words ("Is", "He") count only with a chapter and verse after them. "Matt. v. 7" is chapter 5, while "v. 7" on its own is verse 7. Only speech goes through it, never the screen.
+
 ### 16.10 Drifting glow
 
 `src/lib/ttsGlow.ts`. Two design decisions worth preserving:

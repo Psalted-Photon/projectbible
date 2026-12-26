@@ -23,7 +23,8 @@
   import AuthorPill from "./AuthorPill.svelte";
   import { mountStep, whileMounted } from "../lib/back/backList";
   import ReadAloudTextButton from "./ReadAloudTextButton.svelte";
-  import { commentaryParagraphs } from "../lib/tts/speechText";
+  import { commentaryParagraphs, type SpokenParagraph } from "../lib/tts/speechText";
+  import { sayReferences } from "../lib/tts/spokenRefs";
   import { showOriginalWordAt } from "./OriginalWordPopup.svelte";
 
   export let windowId: string;
@@ -228,9 +229,9 @@
   // Closing the window leaves it playing; the floating player has the controls.
   $: readTitle = `Commentary · ${displayBook} ${displayChapter}:${displayVerse}`;
 
-  function readParagraphs(): string[] {
+  function readParagraphs(): SpokenParagraph[] {
     const entries = commentaryByAuthor.flatMap((g) => g.entries);
-    return [`${displayBook} ${displayChapter}:${displayVerse}.`, ...commentaryParagraphs(entries, { verses: false })];
+    return [{ title: sayReferences(`${displayBook} ${displayChapter}:${displayVerse}.`) }, ...commentaryParagraphs(entries, { verses: false })];
   }
 
   function verseLabel(): string {

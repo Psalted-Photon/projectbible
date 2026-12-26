@@ -28,7 +28,8 @@
   import { devotionalSettings, type DevotionalTarget } from '../../stores/devotionalStore';
   import { renderVerseHtml, cleanVersePreviewText, extractSpeechText } from '../../lib/verseRendering';
   import { originalLanguageOf } from '../../lib/translationKind';
-  import { htmlToSpeechParagraphs } from '../../lib/tts/speechText';
+  import { htmlToSpeechParagraphs, type SpokenParagraph } from '../../lib/tts/speechText';
+  import { sayReferences } from '../../lib/tts/spokenRefs';
   import ReadAloudTextButton from '../ReadAloudTextButton.svelte';
   import { verseAtEnglishRef } from '../../lib/companion';
   import { landingIn } from '../../lib/versification';
@@ -313,16 +314,16 @@
 
   function verseParagraph(k: DevotionalKeyRef): string {
     const text = spokenVerse(k);
-    return text ? `${text} ${k.label}.` : `${k.label}.`;
+    return sayReferences(text ? `${text} ${k.label}.` : `${k.label}.`);
   }
 
-  function readParagraphs(): string[] {
+  function readParagraphs(): SpokenParagraph[] {
     if (!reading) return [];
     if (work.workId === 'daily-light') {
       return paragraphs.flatMap((para) => para.map(({ k }) => verseParagraph(k)));
     }
-    const out: string[] = [];
-    if (reading.title && !/^(Morning|Evening),/.test(reading.title)) out.push(reading.title);
+    const out: SpokenParagraph[] = [];
+    if (reading.title && !/^(Morning|Evening),/.test(reading.title)) out.push({ title: sayReferences(reading.title) });
     for (const k of reading.keyRefs) out.push(verseParagraph(k));
     out.push(...htmlToSpeechParagraphs(bodyHtml));
     return out;

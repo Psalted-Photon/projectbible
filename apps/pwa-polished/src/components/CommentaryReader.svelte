@@ -11,7 +11,8 @@
   import { sanitizePackHtml } from "../lib/sanitizePackHtml";
   import { parseRefString } from "../lib/parseRefString";
   import { loadEnoch, isEnochAuthor, enochLabelFor, type EnochBook, type EnochChapter } from "../lib/enochBooks";
-  import { commentaryParagraphs } from "../lib/tts/speechText";
+  import { commentaryParagraphs, type SpokenParagraph } from "../lib/tts/speechText";
+  import { sayReferences } from "../lib/tts/spokenRefs";
   import { packInstallFinished } from "../adapters/db-manager";
   import GetPacksCard from "./GetPacksCard.svelte";
   import { showOriginalWordAt } from "./OriginalWordPopup.svelte";
@@ -133,8 +134,8 @@
     return [...ch.headings, ch.label, ...ch.verses.map((v) => v.text)];
   }
 
-  function commentaryParagraphsFor(list: CommentaryEntry[], book: string, chapter: number): string[] {
-    return [`${book} ${chapter}.`, ...commentaryParagraphs(list)];
+  function commentaryParagraphsFor(list: CommentaryEntry[], book: string, chapter: number): SpokenParagraph[] {
+    return [{ title: sayReferences(`${book} ${chapter}.`) }, ...commentaryParagraphs(list)];
   }
 
   // Load commentary when navigation changes (skipped entirely in Enoch mode)

@@ -19,13 +19,14 @@
     startReadingText,
     togglePlayPause,
   } from '../lib/tts/readingEngine.js';
+  import type { SpokenParagraph } from '../lib/tts/speechText';
   import BrandSpinner from './BrandSpinner.svelte';
   import CloseX from './CloseX.svelte';
   import { SpeakerHigh, Pause } from 'phosphor-svelte';
 
   /** Short, for the player and the lock screen: "Spurgeon · John 3". */
   export let title: string;
-  export let paragraphs: () => string[] | Promise<string[]>;
+  export let paragraphs: () => SpokenParagraph[] | Promise<SpokenParagraph[]>;
   export let size = 16;
   export let label = 'Read aloud';
   /** Words to show beside the icon. Without them it is the icon alone. */

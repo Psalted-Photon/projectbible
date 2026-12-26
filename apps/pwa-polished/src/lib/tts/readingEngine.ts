@@ -35,6 +35,7 @@ import { IndexedDBTextStore } from '../adapters';
 import { HeadingsStore } from '../../adapters/HeadingsStore';
 import { extractSpeechText, extractHeading } from '../verseRendering';
 import { nextChapterOf, spokenBookName } from '../bibleData';
+import type { SpokenParagraph } from './speechText';
 import { getTtsSettings } from '../../adapters/settings';
 import {
   synthesizeSpeech,
@@ -152,6 +153,9 @@ const HEADING_GAP_AFTER = 0.5;
 /** Silence between paragraphs of plain text, in seconds. */
 const PARAGRAPH_GAP = 0.7;
 
+/** The same after a title: long enough to hear it as one. */
+const TITLE_GAP = 1.2;
+
 /**
  * Longest piece of plain text handed to the voice in one go. Piper does not
  * break long input up on its own.
@@ -217,7 +221,7 @@ export interface Passage {
 export interface TextPassage {
   /** Short, for the player and the lock screen: "Spurgeon · John 3". */
   title: string;
-  paragraphs: string[];
+  paragraphs: SpokenParagraph[];
 }
 
 /**
@@ -871,7 +875,10 @@ function breakLong(sentence: string, max: number): string[] {
  */
 function textUtterances(passage: TextPassage, passageIndex: number, lead: number): Utterance[] {
   const out: Utterance[] = [];
-  for (const paragraph of passage.paragraphs) {
+  let gap = PARAGRAPH_GAP;
+  for (const spoken of passage.paragraphs) {
+    const isTitle = typeof spoken !== 'string';
+    const paragraph = isTitle ? spoken.title : spoken;
     const short = OPENING_PIECES - out.length;
     let pieces: string[];
     if (short > 0) {
@@ -886,9 +893,10 @@ function textUtterances(passage: TextPassage, passageIndex: number, lead: number
       out.push({
         kind: 'paragraph', text, book: '', chapter: 0, verse: null,
         paragraph: number, title: passage.title, passageIndex,
-        gapBefore: i > 0 ? 0 : out.length === 0 ? lead : PARAGRAPH_GAP,
+        gapBefore: i > 0 ? 0 : out.length === 0 ? lead : gap,
       });
     });
+    gap = isTitle ? TITLE_GAP : PARAGRAPH_GAP;
   }
   return out;
 }

@@ -12,6 +12,7 @@
   import { portal } from "../lib/portal";
   import { fixedOrigin } from "../lib/fixedOrigin";
   import ReadAloudTextButton from "./ReadAloudTextButton.svelte";
+  import type { SpokenParagraph } from "../lib/tts/speechText";
   import { getBookListOneColumn } from "../adapters/settings";
   import { mountStep } from "../lib/back/backList";
 
@@ -19,7 +20,7 @@
   export let style: string = "";
   /** Read Aloud for what the reader shows; no button while there is nothing. */
   export let readTitle: string = "";
-  export let readParagraphs: (() => string[]) | null = null;
+  export let readParagraphs: (() => SpokenParagraph[]) | null = null;
 
   /* Matches the main navbar: the reference dropdown is two side-by-side columns,
      OT then NT, each reading straight top-to-bottom. */
