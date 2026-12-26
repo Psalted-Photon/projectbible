@@ -749,6 +749,7 @@ An entry adds to what [5.1](#51-for-greek-and-hebrew-words) lists:
 
 - **Meanings** — where a later edition split one of Strong's numbers into different words (H1254 is both "to create" and "to fatten"; G2424 is both Jesus and Joshua), the entry lists each meaning, and each can be studied on its own. The number itself counts them all.
 - **Numbers are links** — "from G25" in a derivation, a related word, or another meaning opens that entry. A trail of where you've been runs across the top, and Back walks it.
+- **Names in the KJV renderings are links** — a colored pill opens that person's bio, the place, or the encyclopedia article: Cyrenius under G2958 opens his bio. Where many people share a name, it opens the one in that word's own verses and offers the others. A crumb at the top goes back to the Strong's entry where you left it. Ordinary words stay plain.
 - **The other works** light up from the entry's English meaning: G11 Abraham opens Abraham in the Encyclopedia and People. It works the other way too — on an English word, the Strong's tab opens the matching entry, or a list of them when several translate it ("love").
 - **Pin it beside the reader**, or open Strong's as its own window from the apps button.
 

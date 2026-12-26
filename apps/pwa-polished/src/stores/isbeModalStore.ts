@@ -1,5 +1,6 @@
 import { writable } from 'svelte/store';
 import { lookupStore } from './lookupStore';
+import type { StrongsStop } from '../lib/openWork';
 
 /**
  * Drives the ISBE encyclopedia / place modal. Opened with a lightweight
@@ -17,6 +18,8 @@ export interface IsbeModalState {
   /** Tab to land on. Omitted for a normal open, which starts on Overview;
    *  set when the back arrow restores the modal after a verse jump. */
   tab?: IsbeTab | null;
+  /** Arriving from a name in a Strong's entry: the way back to it. */
+  trail?: StrongsStop[] | null;
 }
 
 const empty: IsbeModalState = {

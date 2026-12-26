@@ -21,6 +21,7 @@
 import { BIBLE_BOOKS, CATEGORY_LABELS, getBookColor, normalizeBookName } from './bibleData.js';
 import { openDB } from '../adapters/db';
 import { dropHebrewPartMarks } from './verseRendering';
+import { convertRef, ENGLISH_NUMBERING, type VerseRef } from './versification';
 
 /** One morphology row: a single tagged word in a single text. */
 export interface UsageRow {
@@ -185,6 +186,46 @@ export async function loadStrongsUsage(strongsId: string): Promise<StrongsUsage>
 
   const sources = [...new Set(rows.map((r) => r.translationId).filter(Boolean))].sort(compareSources);
   return { rows, sources };
+}
+
+/**
+ * The verses a number appears in, in English numbering, for matching against
+ * the people and places of the Bible, which are filed that way.
+ *
+ * Hebrew numbers in the Old Testament and Greek ones in the New, since those
+ * are the verses the KJV's renderings of them come from: the Septuagint's
+ * Joseph would otherwise answer for every Joseph in the gospels. A split
+ * meaning the texts don't tag on its own is read as its whole number.
+ */
+export async function loadStrongsVerses(strongsId: string): Promise<VerseRef[]> {
+  const db = await openDB();
+  if (!db.objectStoreNames.contains('morphology')) return [];
+  const testament = /^H/i.test(strongsId) ? 'OT' : 'NT';
+  const read = (range: IDBKeyRange) =>
+    new Promise<any[]>((resolve, reject) => {
+      const store = db.transaction('morphology', 'readonly').objectStore('morphology');
+      const req = store.index(store.indexNames.contains('strongsId') ? 'strongsId' : 'by_strongs').getAll(range);
+      req.onsuccess = () => resolve(req.result ?? []);
+      req.onerror = () => reject(req.error);
+    });
+  let rows = await read(usageRange(strongsId));
+  const whole = strongsId.replace(/[A-Za-z]$/, '');
+  if (!rows.length && whole !== strongsId) rows = await read(usageRange(whole));
+
+  const source = new Map<string, { translation: string; ref: VerseRef }>();
+  for (const m of rows) {
+    const translation = String(m.translationId ?? m.translation_id ?? '');
+    const ref = { book: normalizeBookName(String(m.book ?? '')), chapter: Number(m.chapter), verse: Number(m.verse) };
+    if (testamentOf(ref.book) !== testament) continue;
+    source.set(`${translation}|${ref.book}|${ref.chapter}|${ref.verse}`, { translation, ref });
+  }
+  const out = new Map<string, VerseRef>();
+  for (const { translation, ref } of source.values()) {
+    for (const { book, chapter, verse } of convertRef(translation, ENGLISH_NUMBERING, ref)) {
+      out.set(`${book}|${chapter}|${verse}`, { book, chapter, verse });
+    }
+  }
+  return [...out.values()];
 }
 
 /** Fold rows into one entry per verse. `source` null means every edition. */

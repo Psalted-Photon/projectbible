@@ -36,7 +36,15 @@
   import LibraryNavButtons from "./library/LibraryNavButtons.svelte";
   import LibraryFace from "./library/LibraryFace.svelte";
   import WorkTabs from "./WorkTabs.svelte";
-  import { openWorkSubject, openWorkIndex, carriedWorks, type WorkKey } from "../lib/openWork";
+  import {
+    openWorkSubject,
+    openWorkIndex,
+    carriedWorks,
+    isStrongsStop,
+    returnToStrongs,
+    type StrongsStop,
+    type WorkKey,
+  } from "../lib/openWork";
   import { isbeSource } from "../lib/library/source";
   import { libraryPrefsStore } from "../stores/libraryPrefsStore";
   import { sanitizePackHtml } from "../lib/sanitizePackHtml";
@@ -87,8 +95,9 @@
     trail: TrailStop[];
   };
 
-  /** One step of the back trail: enough to reopen that article exactly. */
-  type TrailStop = { entryId: number | null; placeId: string | null; name: string };
+  /** One step of the back trail: enough to reopen that article exactly, or the
+   *  Strong's entry whose name was followed here. */
+  type TrailStop = { entryId: number | null; placeId: string | null; name: string } | StrongsStop;
 
   $: docked = !!windowId;
 
@@ -350,6 +359,7 @@
     const stop = trail[index];
     if (!stop) return;
     trail = trail.slice(0, index);
+    if (isStrongsStop(stop)) return returnToStrongs(stop, windowId);
     showContents = false;
     if (windowId) {
       windowStore.updateContentState(windowId, {
@@ -464,7 +474,9 @@
     // rather than deriving a new one from the article title, which cannot tell
     // three men called Herod apart and so returns the wrong one to People.
     const inherited = carriedWorks("encyclopedia", `${placeId ?? ""}|${entryId ?? ""}`);
-    if (inherited) {
+    // One that came from a name in a Strong's entry carries only that entry, for
+    // the Strong's tab to lead back to; the other works are looked up here.
+    if (inherited?.term) {
       works = inherited;
       return;
     }
@@ -472,7 +484,7 @@
       const found = await resolveWorks(name);
       // Guard a slower lookup landing after you've moved on.
       if (worksCheckedFor !== key) return;
-      works = found;
+      works = inherited ? { ...found, entry: inherited.entry, strongs: inherited.strongs } : found;
     } catch {
       works = null;
     }

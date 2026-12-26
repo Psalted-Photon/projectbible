@@ -8,6 +8,8 @@ import { lookupStore } from '../stores/lookupStore';
 import { lookupReader, MAIN_READER } from '../stores/navigationStore';
 import { EMPTY_WORKS, type WorksResolution } from '../adapters/lexicon-lookup';
 import type { DBMorphology } from '../adapters/db';
+import type { EntryTab, EntryView } from './strongs/entry';
+import type { NameTarget } from './strongs/kjvNames';
 
 /**
  * Switching between the five reference works.
@@ -66,6 +68,7 @@ const BLANK = {
   expandedBooks: [],
   visited: [],
   scrollTop: 0,
+  scrollFor: null,
   trail: [],
 };
 
@@ -279,6 +282,72 @@ export function openWorkSubject(
  */
 export function openStrongsWord(strongsId: string, word: string, morph: DBMorphology | null): void {
   openWorkSubject('strongs', { ...EMPTY_WORKS, strongs: { id: strongsId, word, morph } }, word, null);
+}
+
+/**
+ * A Strong's entry on another work's back trail: where a name tapped in it was
+ * followed from. Holds the entry as it stood, so stepping back finds it there.
+ */
+export interface StrongsStop {
+  strongsId: string;
+  name: string;
+  tab: EntryTab;
+  scrollTop: number;
+  view?: EntryView;
+  /** The entries walked through on the way to that one. */
+  trail: { id: string; name: string }[];
+}
+
+/** Is this step of a back trail a Strong's entry, rather than the work's own? */
+export function isStrongsStop(stop: object): stop is StrongsStop {
+  return 'strongsId' in stop;
+}
+
+/**
+ * A name tapped among an entry's KJV renderings: its bio, place or article,
+ * with the entry it came from as the first step of the back trail. The Strong's
+ * tab leads back to it too, so `strongs` rides along like any tab switch.
+ */
+export function openNameFromStrongs(
+  target: NameTarget,
+  from: StrongsStop,
+  strongs: WorksResolution['strongs'],
+  windowId: string | null,
+): void {
+  const works: WorksResolution = {
+    ...EMPTY_WORKS,
+    strongs,
+    ...(target.work === 'people' ? { person: target.person } : { entry: target.entry }),
+  };
+  carried = works;
+  const trail = [from];
+  if (windowId) {
+    windowStore.setWindowContent(windowId, WINDOW_TYPE[target.work], { ...subjectState(target.work, works), trail });
+  } else if (target.work === 'people') {
+    const { person } = target.person;
+    const name = person.displayTitle || person.name;
+    personModalStore.open({ lookup: target.person, primaryName: name, clickedWord: person.name, trail });
+  } else {
+    const { kind, entryId, placeId, primaryName } = target.entry;
+    isbeModalStore.open({ kind, entryId, placeId: placeId ?? null, primaryName, trail });
+  }
+}
+
+/** Step back to the Strong's entry a trail started from, as it was left. */
+export function returnToStrongs(stop: StrongsStop, windowId: string | null): void {
+  if (windowId) {
+    const { strongsId, tab, scrollTop, trail } = stop;
+    windowStore.setWindowContent(windowId, WINDOW_TYPE.strongs, {
+      ...BLANK,
+      strongsId,
+      tab,
+      scrollTop,
+      scrollFor: strongsId,
+      trail,
+    });
+    return;
+  }
+  strongsModalStore.open({ strongsId: stop.strongsId, restore: stop });
 }
 
 /**

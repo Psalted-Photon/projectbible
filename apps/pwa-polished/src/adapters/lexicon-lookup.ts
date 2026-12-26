@@ -8,6 +8,7 @@ import { dictionaryCache } from '../lib/lru-cache.js';
 import { normalizeBookName } from '../lib/bibleData.js';
 import { strongsForTerm } from '../lib/strongs/source';
 import { irregularBases } from '../lib/irregularVerbs';
+import { foldNameSpelling, packSpellings } from './nameSpellings';
 
 export interface Definition {
   id: number;
@@ -734,179 +735,135 @@ function toPersonRecord(row: any): PersonRecord {
   };
 }
 
-/**
- * A name reduced to the letters translations agree on, so "Zechariah" (NET)
- * and "Zacharias" (Theographic's KJV spelling) come out the same: k/ch/c,
- * z/s, a dropped h, doubled letters, e/a and o/u, ij/i, and the Greek -ias.
- * Kept strict on purpose. Looser rules (dropping a final s, allowing one more
- * letter off) were tried against the whole of NET and started matching
- * "Kings" to Jesus and "Samaria" to Zechariah.
- */
-function foldNameSpelling(word: string): string {
-  return word.toLowerCase().replace(/[^a-z]/g, '')
-    .replace(/^y/, 'j').replace(/ij/g, 'i').replace(/y/g, 'i')
-    .replace(/(.)h/g, '$1').replace(/[kq]/g, 'c').replace(/z/g, 's')
-    .replace(/e/g, 'a').replace(/o/g, 'u')
-    .replace(/(.)\1+/g, '$1').replace(/ias$/, 'ia');
+/** Everyone linked to a verse, or to its whole chapter. */
+async function personIdsIn(db: IDBDatabase, ref: VerseRef, whole: 'verse' | 'chapter'): Promise<Set<string>> {
+  if (!db.objectStoreNames.contains('person_verses')) return new Set();
+  const range = whole === 'verse'
+    ? IDBKeyRange.only([ref.book, ref.chapter, ref.verse])
+    : IDBKeyRange.bound([ref.book, ref.chapter, -Infinity], [ref.book, ref.chapter, Infinity]);
+  return new Promise((resolve) => {
+    const tx = db.transaction('person_verses', 'readonly');
+    const request = tx.objectStore('person_verses').index('book_chapter_verse').getAll(range);
+    request.onsuccess = () => resolve(new Set((request.result || []).map((r: any) => r.personId as string)));
+    request.onerror = () => resolve(new Set());
+  });
+}
+
+/** Everyone the pack files under any of these names, exactly as it spells them. */
+async function personIdsNamed(db: IDBDatabase, names: string[]): Promise<string[]> {
+  if (!names.length || !db.objectStoreNames.contains('person_names')) return [];
+  const index = db.transaction('person_names', 'readonly').objectStore('person_names').index('nameLower');
+  const found = await Promise.all(names.map((name) => new Promise<string[]>((resolve) => {
+    const request = index.getAll(IDBKeyRange.only(name.trim().toLowerCase()));
+    request.onsuccess = () => resolve((request.result || []).map((r: any) => r.personId as string));
+    request.onerror = () => resolve([]);
+  })));
+  return [...new Set(found.flat())];
+}
+
+async function personRecords(db: IDBDatabase, ids: Iterable<string>): Promise<PersonRecord[]> {
+  const list = [...ids];
+  if (!list.length || !db.objectStoreNames.contains('people')) return [];
+  const store = db.transaction('people', 'readonly').objectStore('people');
+  const rows = await Promise.all(list.map((id) => new Promise<PersonRecord | null>((resolve) => {
+    const request = store.get(id);
+    request.onsuccess = () => resolve(request.result ? toPersonRecord(request.result) : null);
+    request.onerror = () => resolve(null);
+  })));
+  return rows.filter((r): r is PersonRecord => r !== null);
+}
+
+const byProminence = (a: PersonRecord, b: PersonRecord) => (b.verseCount ?? 0) - (a.verseCount ?? 0);
+
+/** Whether this person goes by the name once spelling differences are folded away. */
+function sameFoldedName(p: PersonRecord, folded: string): boolean {
+  return [p.name, ...(p.alsoCalled ?? '').split(/[,;]/)].some((n) => n.trim() && foldNameSpelling(n) === folded);
+}
+
+/** Long enough to compare by folded spelling, and written as a name. Ordinary
+ *  words never reach that comparison. */
+const FOLDABLE_NAME = /^[A-Z][a-z]{4,}$/;
+
+interface PersonMatch {
+  /** Best first. */
+  matched: PersonRecord[];
+  /** Everyone sharing the name, wherever they appear. */
+  sharing: string[];
+  tier: 'verse' | 'chapter' | 'name';
 }
 
 /**
- * Last resort when the clicked spelling isn't in the name index at all, or
- * belongs only to people who aren't in this chapter: someone linked to the
- * clicked verse (then chapter) whose name is the same name spelled another
- * way. Only a capitalised word of five or more letters qualifies, so ordinary
- * words never reach it.
+ * Who a word names. The one answer behind both the ring's label and the bio it
+ * opens, so the two can't disagree.
+ *
+ * With a verse to go on, someone in that verse beats someone who is only
+ * elsewhere in the chapter, because Theographic's per-verse links are sparse
+ * (Abraham is linked in Genesis 18 at v6 and v7 but not v1-3, where the text
+ * plainly names him). Within each, in order:
+ *   1. the name as the pack spells it;
+ *   2. the pack's spelling for it, from nameSpellings.ts (Quirinius is filed
+ *      under Cyrenius);
+ *   3. the same name once small spelling differences are folded away.
+ * Nobody in the chapter means not a character here: "mother", "son", "king",
+ * "word" and "judge" are all real person names in the index.
+ *
+ * With no verse, only 1 and then 2 are asked.
  */
-async function personBySpellingInContext(
-  db: IDBDatabase,
-  word: string,
-  ref: VerseRef,
-): Promise<{ person: PersonRecord; tier: 'verse' | 'chapter' } | null> {
-  const raw = word.trim();
-  if (!/^[A-Z][a-z]{4,}$/.test(raw)) return null;
-  if (!db.objectStoreNames.contains('person_verses') || !db.objectStoreNames.contains('people')) return null;
-  const folded = foldNameSpelling(raw);
+async function matchPerson(db: IDBDatabase, word: string, ref: VerseRef | null): Promise<PersonMatch | null> {
+  const name = word.trim();
+  const packNames = packSpellings(name);
+  const [direct, respelled] = await Promise.all([personIdsNamed(db, [name]), personIdsNamed(db, packNames)]);
+  // "Clopas" is Cleophas himself before it is the Mary known by his name.
+  const own = (p: PersonRecord) => (packNames.includes((p.name ?? '').toLowerCase()) ? 1 : 0);
+  const ownFirst = (a: PersonRecord, b: PersonRecord) => own(b) - own(a) || byProminence(a, b);
 
-  const idsIn = (range: IDBKeyRange) => new Promise<string[]>((resolve) => {
-    const tx = db.transaction('person_verses', 'readonly');
-    const request = tx.objectStore('person_verses').index('book_chapter_verse').getAll(range);
-    request.onsuccess = () => resolve([...new Set((request.result || []).map((r: any) => r.personId as string))]);
-    request.onerror = () => resolve([]);
-  });
-  const recordsFor = (ids: string[]) => new Promise<PersonRecord[]>((resolve) => {
-    if (!ids.length) { resolve([]); return; }
-    const tx = db.transaction('people', 'readonly');
-    const store = tx.objectStore('people');
-    const out: PersonRecord[] = [];
-    for (const id of ids) {
-      const request = store.get(id);
-      request.onsuccess = () => { if (request.result) out.push(toPersonRecord(request.result)); };
-    }
-    tx.oncomplete = () => resolve(out);
-    tx.onerror = () => resolve(out);
-  });
-  const sameName = (p: PersonRecord) =>
-    [p.name, ...(p.alsoCalled ?? '').split(/[,;]/)].some((n) => n.trim() && foldNameSpelling(n) === folded);
+  if (!ref || !db.objectStoreNames.contains('person_verses')) {
+    const sharing = direct.length ? direct : respelled;
+    const matched = (await personRecords(db, sharing)).sort(direct.length ? byProminence : ownFirst);
+    return matched.length ? { matched, sharing, tier: 'name' } : null;
+  }
 
-  const tiers: Array<['verse' | 'chapter', IDBKeyRange]> = [
-    ['verse', IDBKeyRange.only([ref.book, ref.chapter, ref.verse])],
-    ['chapter', IDBKeyRange.bound([ref.book, ref.chapter, -Infinity], [ref.book, ref.chapter, Infinity])],
-  ];
-  for (const [tier, range] of tiers) {
-    const hits = (await recordsFor(await idsIn(range))).filter(sameName);
-    if (hits.length) {
-      hits.sort((a, b) => (b.verseCount ?? 0) - (a.verseCount ?? 0));
-      return { person: hits[0], tier };
+  const folded = FOLDABLE_NAME.test(name) ? foldNameSpelling(name) : null;
+  if (!direct.length && !respelled.length && !folded) return null;
+  for (const tier of ['verse', 'chapter'] as const) {
+    const here = await personIdsIn(db, ref, tier);
+    if (!here.size) continue;
+    for (const [sharing, order] of [[direct, byProminence], [respelled, ownFirst]] as const) {
+      const matched = (await personRecords(db, sharing.filter((id) => here.has(id)))).sort(order);
+      if (matched.length) return { matched, sharing, tier };
     }
+    if (!folded) continue;
+    const matched = (await personRecords(db, here)).filter((p) => sameFoldedName(p, folded)).sort(byProminence);
+    if (matched.length) return { matched, sharing: [], tier };
   }
   return null;
 }
 
 /**
- * Look up a clicked word as a biblical character.
- *
- * Resolution strategy:
- *   1. Find candidate people whose name / alt-name / token matches the word.
- *   2. If a verse ref is supplied, prefer the candidate(s) whose verse list
- *      contains that verse (handles homonyms like the six Marys).
- *   3. Fall back to the most-mentioned candidate when the verse doesn't decide.
+ * Look up a clicked word as a biblical character: the bio to open, and the
+ * others who share the name. See matchPerson for how the verse decides.
  *
  * Returns null when the word matches no person (so callers fall back to the
  * normal dictionary definition).
  */
 export async function lookupPerson(word: string, ref?: VerseRef | null): Promise<PersonLookupResult | null> {
-  const normalized = word.trim().toLowerCase();
-  if (!normalized) return null;
+  if (!word.trim()) return null;
 
   try {
     const db = await openDB();
     if (!db.objectStoreNames.contains('person_names')) return null;
+    const match = await matchPerson(db, word, ref ?? null);
+    if (!match) return null;
 
-    // 1. Candidate person IDs sharing this name
-    const candidateIds = await new Promise<string[]>((resolve) => {
-      const tx = db.transaction('person_names', 'readonly');
-      const index = tx.objectStore('person_names').index('nameLower');
-      const request = index.getAll(IDBKeyRange.only(normalized));
-      request.onsuccess = () => resolve([...new Set((request.result || []).map((r: any) => r.personId))]);
-      request.onerror = () => resolve([]);
-    });
-    // A spelling the index doesn't know can still be someone in this verse.
-    const bySpelling = async (): Promise<PersonLookupResult | null> => {
-      const found = ref ? await personBySpellingInContext(db, word, ref) : null;
-      return found
-        ? { person: found.person, alternates: [], matchedByVerse: found.tier === 'verse', matchTier: found.tier }
-        : null;
-    };
-    if (!candidateIds.length) return await bySpelling();
-
-    // 2. Context disambiguation, in two tiers.
-    // Tier 1 — the person appears in the exact clicked verse. Best signal: it
-    // picks the right homonym (e.g. which of the six Marys).
-    // Tier 2 — the person appears anywhere in the clicked chapter. Theographic's
-    // per-verse links are sparse (Abraham is linked in Genesis 18 at v6 and v7 but
-    // not v1-3, where the text plainly names him), so tier 1 alone silently drops
-    // real matches.
-    // Requiring at least chapter-level evidence is what still distinguishes a
-    // clicked name from a coincidental common word — "mother", "son", "father",
-    // "king", "word", "judge" and "prophet" are all real person names in the index.
-    let matchedIds: string[] = [];
-    let tier: 'verse' | 'chapter' | 'name' = 'name';
-    if (ref && db.objectStoreNames.contains('person_verses')) {
-      const atVerse = await new Promise<Set<string>>((resolve) => {
-        const tx = db.transaction('person_verses', 'readonly');
-        const index = tx.objectStore('person_verses').index('book_chapter_verse');
-        const request = index.getAll(IDBKeyRange.only([ref.book, ref.chapter, ref.verse]));
-        request.onsuccess = () => resolve(new Set((request.result || []).map((r: any) => r.personId)));
-        request.onerror = () => resolve(new Set());
-      });
-      matchedIds = candidateIds.filter((id) => atVerse.has(id));
-      tier = 'verse';
-
-      if (matchedIds.length === 0) {
-        // Widen to the chapter. Candidates are few (1-5), and the personId index
-        // makes each list cheap, so this stays a handful of indexed reads.
-        const inChapter = await Promise.all(
-          candidateIds.map(async (id) => {
-            const verses = await getPersonVerses(id);
-            return verses.some((v) => v.book === ref.book && v.chapter === ref.chapter) ? id : null;
-          }),
-        );
-        matchedIds = inChapter.filter((id): id is string => id !== null);
-        tier = 'chapter';
-      }
-
-      // Nobody with this name appears anywhere in the clicked chapter → not a
-      // character here (unless it's someone here spelled another way), so
-      // callers fall back to the dictionary definition.
-      if (matchedIds.length === 0) return await bySpelling();
-    }
-
-    // 3. Fetch all candidate records (to rank by prominence / verseCount)
-    const records = (await Promise.all(
-      candidateIds.map((id) => new Promise<PersonRecord | null>((resolve) => {
-        const tx = db.transaction('people', 'readonly');
-        const request = tx.objectStore('people').get(id);
-        request.onsuccess = () => resolve(request.result ? toPersonRecord(request.result) : null);
-        request.onerror = () => resolve(null);
-      }))
-    )).filter((r): r is PersonRecord => r !== null);
-    if (!records.length) return null;
-
-    const byProminence = (a: PersonRecord, b: PersonRecord) => (b.verseCount ?? 0) - (a.verseCount ?? 0);
-
-    const matchedByContext = matchedIds.length > 0;
-    const primarySet = matchedByContext ? records.filter((r) => matchedIds.includes(r.id)) : records;
-    primarySet.sort(byProminence);
-    const person = primarySet[0];
-    const alternates = records.filter((r) => r.id !== person.id).sort(byProminence);
-
+    const person = match.matched[0];
+    const alternates = (await personRecords(db, match.sharing)).filter((p) => p.id !== person.id).sort(byProminence);
     return {
       person,
       alternates,
       // Only an exact verse hit counts as verse-confirmed; a chapter-tier match
       // narrowed the field but can't promise this is the person in this verse.
-      matchedByVerse: matchedByContext && tier === 'verse',
-      matchTier: matchedByContext ? tier : 'name',
+      matchedByVerse: match.tier === 'verse',
+      matchTier: match.tier,
     };
   } catch (error) {
     console.error('Error looking up person:', error);
@@ -915,12 +872,9 @@ export async function lookupPerson(word: string, ref?: VerseRef | null): Promise
 }
 
 /**
- * Cheap "is this clicked word a biblical character?" test for the selection toast,
- * so the button can read "Bio" instead of "Define".
- *
- * Applies the same two-tier gate as lookupPerson (exact verse, then chapter) but
- * skips loading the full person records, so the label never promises a bio that
- * the modal won't show.
+ * "Is this clicked word a biblical character?", for the selection toast, so the
+ * button can read "Bio" instead of "Define". Asks what lookupPerson asks, so
+ * the label never promises a bio that the modal won't show.
  */
 export async function isPersonName(word: string, ref?: VerseRef | null): Promise<boolean> {
   return (await resolveClickedPersonId(word, ref)) !== null;
@@ -937,39 +891,11 @@ export async function resolveClickedPersonId(
   word: string,
   ref?: VerseRef | null,
 ): Promise<string | null> {
-  const normalized = word.trim().toLowerCase();
-  if (!normalized) return null;
-
+  if (!word.trim()) return null;
   try {
     const db = await openDB();
     if (!db.objectStoreNames.contains('person_names')) return null;
-
-    const candidateIds = await new Promise<string[]>((resolve) => {
-      const tx = db.transaction('person_names', 'readonly');
-      const index = tx.objectStore('person_names').index('nameLower');
-      const request = index.getAll(IDBKeyRange.only(normalized));
-      request.onsuccess = () => resolve([...new Set((request.result || []).map((r: any) => r.personId))]);
-      request.onerror = () => resolve([]);
-    });
-    const bySpelling = async () => (ref ? (await personBySpellingInContext(db, word, ref))?.person.id ?? null : null);
-    if (!candidateIds.length) return await bySpelling();
-    if (!ref || !db.objectStoreNames.contains('person_verses')) return candidateIds[0];
-
-    const atVerse = await new Promise<Set<string>>((resolve) => {
-      const tx = db.transaction('person_verses', 'readonly');
-      const index = tx.objectStore('person_verses').index('book_chapter_verse');
-      const request = index.getAll(IDBKeyRange.only([ref.book, ref.chapter, ref.verse]));
-      request.onsuccess = () => resolve(new Set((request.result || []).map((r: any) => r.personId)));
-      request.onerror = () => resolve(new Set());
-    });
-    const hit = candidateIds.find((id) => atVerse.has(id));
-    if (hit) return hit;
-
-    for (const id of candidateIds) {
-      const verses = await getPersonVerses(id);
-      if (verses.some((v) => v.book === ref.book && v.chapter === ref.chapter)) return id;
-    }
-    return await bySpelling();
+    return (await matchPerson(db, word, ref ?? null))?.matched[0].id ?? null;
   } catch {
     return null;
   }
@@ -992,6 +918,58 @@ export async function getPersonVerses(personId: string): Promise<VerseRef[]> {
       request.onerror = () => resolve([]);
     });
   } catch {
+    return [];
+  }
+}
+
+/** One verse, named the same however its pack spells the book. */
+const sameVerseKey = (r: VerseRef) => `${normalizeBookName(r.book)}|${r.chapter}|${r.verse}`;
+
+/** How many verses of a long list are read looking for a name spelled
+ *  another way. A name that common is filed under its own spelling. */
+const MAX_FOLD_VERSES = 60;
+
+/**
+ * The people a name could mean, given every verse the name appears in: those
+ * who share it and are in at least one of those verses, the closest fit first.
+ * That tells the Shallums apart where a name alone only finds the famous one.
+ *
+ * With no verses to go on (the original texts aren't installed) everyone who
+ * shares the name comes back, most mentioned first.
+ */
+export async function peopleInVerses(names: string[], verses: VerseRef[]): Promise<PersonRecord[]> {
+  try {
+    const db = await openDB();
+    if (!db.objectStoreNames.contains('person_names')) return [];
+    const own = (p: PersonRecord) => (names.some((n) => n.toLowerCase() === (p.name ?? '').toLowerCase()) ? 1 : 0);
+    const direct = await personIdsNamed(db, names);
+    if (!verses.length) {
+      return (await personRecords(db, direct)).sort((a, b) => own(b) - own(a) || byProminence(a, b));
+    }
+
+    const wanted = new Set(verses.map(sameVerseKey));
+    for (const ids of [direct, await personIdsNamed(db, names.flatMap(packSpellings))]) {
+      const hits = new Map<string, number>();
+      await Promise.all(ids.map(async (id) => {
+        const n = (await getPersonVerses(id)).filter((v) => wanted.has(sameVerseKey(v))).length;
+        if (n) hits.set(id, n);
+      }));
+      if (hits.size) {
+        return (await personRecords(db, hits.keys())).sort(
+          (a, b) => hits.get(b.id)! - hits.get(a.id)! || own(b) - own(a) || byProminence(a, b),
+        );
+      }
+    }
+
+    const folded = names.filter((n) => FOLDABLE_NAME.test(n)).map(foldNameSpelling);
+    if (!folded.length || verses.length > MAX_FOLD_VERSES) return [];
+    const here = new Set<string>();
+    // The pack's own name for the book, which for the psalms is the plural.
+    const inPack = (v: VerseRef) => (v.book === 'Psalm' ? { ...v, book: 'Psalms' } : v);
+    for (const ids of await Promise.all(verses.map((v) => personIdsIn(db, inPack(v), 'verse')))) ids.forEach((id) => here.add(id));
+    return (await personRecords(db, here)).filter((p) => folded.some((f) => sameFoldedName(p, f))).sort(byProminence);
+  } catch (error) {
+    console.error('Error finding people by verse:', error);
     return [];
   }
 }
@@ -1361,6 +1339,24 @@ async function isbeChoosePlace(
   return { place: places.sort(byRefs)[0], matchedByVerse: false };
 }
 
+/** An article as something to open. */
+async function isbeResolutionOf(entryId: number): Promise<IsbeResolution | null> {
+  const entry = await isbeGetEntryMeta(entryId);
+  if (!entry) return null;
+  // A place article that the verse check turned down for want of coverage is
+  // still a place — OpenBible's verse index is thinner than the gazetteer, and
+  // the article itself already knows. Take it back as a place when it has
+  // somewhere to put on the map, so the ring offers Map rather than the weaker
+  // Info for the same word.
+  if (entry.isPlace) {
+    const place = await getIsbePlaceByEntryId(entryId);
+    if (place && place.latitude != null && place.longitude != null) {
+      return { kind: 'place', entryId, placeId: place.placeId, primaryName: place.primaryName, matchedByVerse: false };
+    }
+  }
+  return { kind: 'entry', entryId, primaryName: entry.primaryName };
+}
+
 /**
  * Resolve a clicked word to an ISBE place or entry.
  *
@@ -1433,27 +1429,8 @@ export async function resolveIsbeClick(ctx: IsbeClickContext): Promise<IsbeResol
     // 3. General encyclopedia entry (exact title / alternate spelling).
     const entryId = await isbeEntryIdByName(word);
     if (entryId != null) {
-      const entry = await isbeGetEntryMeta(entryId);
-      if (entry) {
-        // A place article that step 2 turned down for want of verse coverage is
-        // still a place — OpenBible's verse index is thinner than the gazetteer,
-        // and the article itself already knows. Take it back as a place when it
-        // has somewhere to put on the map, so the ring offers Map rather than
-        // the weaker Info for the same word.
-        if (entry.isPlace) {
-          const place = await getIsbePlaceByEntryId(entryId);
-          if (place && place.latitude != null && place.longitude != null) {
-            return {
-              kind: 'place',
-              entryId,
-              placeId: place.placeId,
-              primaryName: place.primaryName,
-              matchedByVerse: false,
-            };
-          }
-        }
-        return { kind: 'entry', entryId, primaryName: entry.primaryName };
-      }
+      const found = await isbeResolutionOf(entryId);
+      if (found) return found;
     }
 
     return null;
@@ -1461,6 +1438,54 @@ export async function resolveIsbeClick(ctx: IsbeClickContext): Promise<IsbeResol
     console.error('Error resolving ISBE click:', error);
     return null;
   }
+}
+
+/** The place a name means, given every verse the name appears in: the one that
+ *  shares the most of them. Null when none does. */
+export async function placeInVerses(names: string[], verses: VerseRef[]): Promise<IsbeResolution | null> {
+  try {
+    const db = await openDB();
+    if (!db.objectStoreNames.contains('isbe_place_names') || !db.objectStoreNames.contains('isbe_place_verses')) return null;
+    const ids = [...new Set((await Promise.all(names.map((n) => isbePlaceIdsByName(isbeNorm(n))))).flat())];
+    if (!ids.length) return null;
+    const wanted = new Set(verses.map(sameVerseKey));
+    const found = await Promise.all(ids.map(async (id) => {
+      const rows = await new Promise<any[]>((resolve) => {
+        const req = db
+          .transaction('isbe_place_verses', 'readonly')
+          .objectStore('isbe_place_verses')
+          .index('placeId')
+          .getAll(IDBKeyRange.only(id));
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => resolve([]);
+      });
+      return { place: await isbeGetPlace(id), hits: rows.filter((r) => wanted.has(sameVerseKey(r))).length };
+    }));
+    // No verses to go on: the name is all there is, so the most mentioned.
+    const fits = found.filter((f): f is { place: IsbePlaceRecord; hits: number } => !!f.place && (f.hits > 0 || !verses.length));
+    fits.sort((a, b) => b.hits - a.hits || (b.place.verseCount ?? 0) - (a.place.verseCount ?? 0));
+    const best = fits[0]?.place;
+    return best
+      ? { kind: 'place', entryId: best.entryId, placeId: best.placeId, primaryName: best.primaryName }
+      : null;
+  } catch (error) {
+    console.error('Error finding a place by verse:', error);
+    return null;
+  }
+}
+
+/** The encyclopedia article titled with one of these names, or its plural
+ *  ("Pharisee" is filed under PHARISEES). A place article opens as the place. */
+export async function entryForNames(names: string[]): Promise<IsbeResolution | null> {
+  try {
+    for (const name of [...names, ...names.map((n) => `${n}s`)]) {
+      const entryId = await isbeEntryIdByName(name);
+      if (entryId != null) return await isbeResolutionOf(entryId);
+    }
+  } catch (error) {
+    console.error('Error finding an article by name:', error);
+  }
+  return null;
 }
 
 /** Cheap-ish kind check for the toast label. Returns 'place' | 'entry' | null. */

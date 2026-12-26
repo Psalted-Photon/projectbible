@@ -1,4 +1,5 @@
 import { writable } from 'svelte/store';
+import type { StrongsStop } from '../lib/openWork';
 
 /**
  * A bio in the tree's sheet as a crumb saved it: PersonContent's own
@@ -7,7 +8,7 @@ import { writable } from 'svelte/store';
 export interface TreeSheetPerson {
   personId: string | null;
   primaryName: string;
-  trail: { personId: string; name: string }[];
+  trail: ({ personId: string; name: string } | StrongsStop)[];
   scrollTop: number;
   visited: string[];
   showVerses: boolean;

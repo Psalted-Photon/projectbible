@@ -14,12 +14,12 @@ code, not seen on a device.
 | 2 | Reading Plans 2.0 | Large | In the app 2026-12-25, waiting for the user to try it |
 | 3 | Ring's Map button opens the real map | Small | Live 2026-12-25, waiting for the user to try it |
 | 4 | Regions drawn as areas, not pins | Large | Live 2026-12-25, waiting for the user to try it |
-| 5 | Quirinius has a bio the ring can't find | Small | Not started |
-| 6 | KJV rendering pills become links | Small to medium | Not started |
+| 5 | Quirinius has a bio the ring can't find | Small | Live 2026-12-25, waiting for the user to try it |
+| 6 | KJV rendering pills become links | Small to medium | Live 2026-12-25, waiting for the user to try it |
 | 7 | Mini commentary pill opens a normal window | Medium | Not started |
 | 8 | Read Aloud says references and titles properly | Medium | Not started |
 
-Items that go together: 5 and 6 share the name lookup. 1 and 8 both touch commentary reading but not the same code.
+Items that go together: 1 and 8 both touch commentary reading but not the same code.
 
 ---
 
@@ -184,42 +184,38 @@ found, and they aren't in the place list.
 
 ## 5. Quirinius has a bio the ring can't find
 
-**Wants:** a Bio button on Quirinius in Luke 2:2 (NET).
+**Live 2026-12-25.** The other spellings are in `adapters/nameSpellings.ts`, about 150 of
+them, found by setting every name in the NET, BSB and WEB beside the KJV's word for the
+same Greek or Hebrew, then read through by hand. No pack rebuild. How the lookup works is
+in `docs/FEATURES-REFERENCE.md`, section 25.
+- A listed spelling only counts for someone in that verse or chapter.
+- Someone in the verse now beats someone elsewhere in the chapter. That also fixed about
+  20 names that opened the wrong person, such as "John" in John 1:42 (Peter's father).
+- Left out on purpose: peoples (Israelites), titles (Rabbi, Teacher), and Joshua in Acts
+  7:45 and Hebrews 4:8, where the KJV prints "Jesus".
 
-**Today:** he does have a bio, filed under the KJV spelling "Cyrenius"
-(`cyrenius_967` in the people pack) and already linked to Luke 2:2. The people list
-has no "Quirinius", and the spelling matcher (`foldNameSpelling` in
-`adapters/lexicon-lookup.ts`) can't bridge two names that different.
-
-**Same gap elsewhere:** comparing Strong's with the people list found about 76 names in
-the NET whose KJV spelling has a bio and whose NET spelling doesn't reach it: Phoebe
-(Phebe), Clopas (Cleophas), Oholiab (Aholiab), Zebidah (Zebudah). The list has false
-hits (Rabbi, Egypt, Syria, Greece), so go through it by hand.
-
-**Change:** a small list of other spellings in the code, used by both `lookupPerson`
-and `resolveClickedPersonId`. No pack rebuild.
+**Left open**
+- A tap stops at a hyphen, so "Ben-Hadad" is looked up as "Ben" or "Hadad" and finds no
+  bio, in every translation. Only hyphenated names with a different KJV spelling are fixed.
+- The LXX 2012 translation wasn't checked: it isn't in the Word Links pack.
 
 ## 6. KJV rendering pills become links
 
-**Wants:** in Strong's G2958, tapping the "Cyrenius" pill under KJV renderings opens
-his bio.
+**Live 2026-12-25.** Code in `lib/strongs/kjvNames.ts`; see `docs/FEATURES-REFERENCE.md`,
+section 25. The lookup was run over every pill against the packs:
 
-**Today:** the pills are plain text (`components/strongs/StrongsEntry.svelte:486`).
+| | Bio | Place | Encyclopedia | Plain |
+|---|---|---|---|---|
+| Greek | 430 | 167 | 88 | 132 |
+| Hebrew | 3,929 | 1,312 | 395 | 477 |
 
-**What the names lead to**
+- Counts are pills with a capital letter in them. "Plain" includes phrases like "without God".
+- The person is the one in that number's own verses; others with the name are offered.
+- Without the original-language texts installed, a person's name opens the best known one.
 
-| | Names in pills | Bio | Place | Encyclopedia only | Nothing |
-|---|---|---|---|---|---|
-| Greek | 719 | 433 | 155 | 39 | 92 |
-| Hebrew | 5,884 | 4,061 | 1,011 | 347 | 465 |
-
-**Assumed:** people open their bio, places open their place article, names with only an
-encyclopedia article open that, and everything else, including ordinary words like
-"maimed", stays plain. Linked pills must look different from plain ones.
-
-**Watch for:** the table matches by name only. Many people share a name, so use the
-verses where that Strong's number appears to pick the right one, not the most famous.
-Leave the usual crumb back to Strong's.
+**Left open**
+- Phrases with an ordinary word ("of Alexandria") and the KJV list's own misspellings
+  ("Bartholomeus") stay plain.
 
 ## 7. Mini commentary pill opens a normal window
 

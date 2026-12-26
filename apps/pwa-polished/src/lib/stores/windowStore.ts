@@ -1,5 +1,6 @@
 import { writable, get } from 'svelte/store';
 import { libraryPrefsStore, type LibrarySource } from '../../stores/libraryPrefsStore';
+import type { StrongsStop } from '../openWork';
 
 export type WindowContentType = 'selector' | 'bible' | 'map' | 'timeline' | 'connections' | 'notes' | 'wordstudy' | 'commentaries' | 'journal' | 'byheart' | 'art' | 'isbe' | 'person' | 'naves' | 'strongs';
 /**
@@ -118,12 +119,14 @@ export interface WindowState {
     scrollTop?: number;
     /** Pages walked through to get here, for the back trail. One shape per
      *  work: articles carry entry/place ids, topics a topicId, bios a personId,
-     *  Strong's entries their number. */
+     *  Strong's entries their number. A bio or article reached from a name in
+     *  a Strong's entry starts with that entry. */
     trail?: Array<
       | { entryId: number | null; placeId: string | null; name: string }
       | { topicId: number; name: string }
       | { personId: string; name: string }
       | { id: string; name: string }
+      | StrongsStop
     >;
     /** For person windows: whose bio is pinned. */
     personId?: string | null;

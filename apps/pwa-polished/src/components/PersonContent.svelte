@@ -25,7 +25,15 @@
   import Gem from "./Gem.svelte";
   import { stoneForTribe } from "../lib/gems/stones";
   import { STONES as TREE_STONES } from "../lib/familyTree/config";
-  import { openWorkSubject, openWorkIndex, carriedWorks, type WorkKey } from "../lib/openWork";
+  import {
+    openWorkSubject,
+    openWorkIndex,
+    carriedWorks,
+    isStrongsStop,
+    returnToStrongs,
+    type StrongsStop,
+    type WorkKey,
+  } from "../lib/openWork";
   import { peopleSource } from "../lib/library/source";
   import { reveal } from "../lib/motion";
   import {
@@ -254,8 +262,9 @@
   }
 
   // --- Walking the family ------------------------------------------------
-  /** One step of the back trail: enough to reopen that person. */
-  type TrailStop = { personId: string; name: string };
+  /** One step of the back trail: enough to reopen that person, or the Strong's
+   *  entry whose name was followed here. */
+  type TrailStop = { personId: string; name: string } | StrongsStop;
   let trail: TrailStop[] = [...initialTrail];
 
   /** Open a relative. The pack stores their id as `slug`, so the tree walks.
@@ -357,6 +366,7 @@
     const stop = trail[index];
     if (!stop) return;
     trail = trail.slice(0, index);
+    if (isStrongsStop(stop)) return returnToStrongs(stop, windowId);
     openPerson(stop.personId, stop.name);
   }
 
@@ -467,7 +477,9 @@
     // Arrived here from another tab? Inherit the resolution we were opened from
     // rather than deriving a new one from a name that cannot tell Herods apart.
     const inherited = carriedWorks("people", p.id);
-    if (inherited) {
+    // One that came from a name in a Strong's entry carries only that entry, for
+    // the Strong's tab to lead back to; the other works are looked up here.
+    if (inherited?.term) {
       works = inherited;
       return;
     }
@@ -476,7 +488,7 @@
       const found = await resolveWorks(p.name);
       // Guard a slower lookup landing after you've moved on.
       if (worksCheckedFor !== key) return;
-      works = pinPerson(found, p);
+      works = pinPerson(inherited ? { ...found, strongs: inherited.strongs } : found, p);
     } catch {
       works = null;
     }

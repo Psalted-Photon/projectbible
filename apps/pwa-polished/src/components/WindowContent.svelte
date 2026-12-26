@@ -140,6 +140,8 @@
     search={panel.contentState?.strongsSearch ?? null}
     initialTab={(panel.contentState?.tab ?? null) as StrongsProps['initialTab']}
     initialTrail={(panel.contentState?.trail ?? []) as StrongsProps['initialTrail']}
+    initialScrollTop={panel.contentState?.scrollFor ? (panel.contentState.scrollTop ?? 0) : 0}
+    initialScrollFor={panel.contentState?.scrollFor ?? null}
   />
 {:else if panel.contentType === 'wordstudy'}
   <LexicalContent

@@ -1,6 +1,7 @@
 import { writable } from 'svelte/store';
 import { lookupStore } from './lookupStore';
 import type { PersonLookupResult } from '../adapters/lexicon-lookup';
+import type { StrongsStop } from '../lib/openWork';
 
 /**
  * Drives the People (bio) modal.
@@ -23,6 +24,8 @@ export interface PersonModalState {
   lookup: PersonLookupResult | null;
   /** The word that was clicked, for the "several people named X" wording. */
   clickedWord: string;
+  /** Arriving from a name in a Strong's entry: the way back to it. */
+  trail: StrongsStop[] | null;
 }
 
 const empty: PersonModalState = {
@@ -31,6 +34,7 @@ const empty: PersonModalState = {
   primaryName: '',
   lookup: null,
   clickedWord: '',
+  trail: null,
 };
 
 function createPersonModalStore() {

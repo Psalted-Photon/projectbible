@@ -21,7 +21,7 @@
     trailFor,
   } from "../stores/navigationStore";
   import { windowStore } from "../lib/stores/windowStore";
-  import { closeLookupCard, openWorkIndex, type WorkKey } from "../lib/openWork";
+  import { closeLookupCard, openWorkIndex, type StrongsStop, type WorkKey } from "../lib/openWork";
   import PackUpdateNotice from "./PackUpdateNotice.svelte";
   import { backStep } from "../lib/back/backList";
 
@@ -84,6 +84,12 @@
    * Dropped when the card closes, so reopening later starts clean.
    */
   let saved: Record<string, any> = {};
+
+  // A name followed out of a Strong's entry arrives with its own way back, and
+  // nothing of the last article is put back over it; the crumb home likewise
+  // carries how that entry was left. Every other opening leaves both out.
+  $: isbeSaved = isbe.trail ? null : saved.encyclopedia;
+  $: strongsSaved = strongs.restore ?? saved.strongs;
 
   /**
    * Closing tears the content down, and tearing it down is exactly when it
@@ -219,7 +225,7 @@
     expandedBooks: string[];
     visited: string[];
     scrollTop: number;
-    trail: { entryId: number | null; placeId: string | null; name: string }[];
+    trail: ({ entryId: number | null; placeId: string | null; name: string } | StrongsStop)[];
   }) {
     const id = newWindow();
     if (!id) return;
@@ -348,17 +354,17 @@
       {#if work === "encyclopedia"}
         <IsbeContent
           bind:this={content}
-          initialScrollTop={saved.encyclopedia?.scrollTop ?? initialScrollTop}
+          initialScrollTop={isbeSaved?.scrollTop ?? initialScrollTop}
           onSnapshot={(snap) => remember("encyclopedia", snap)}
           kind={isbe.kind}
           entryId={isbe.entryId}
           placeId={isbe.placeId}
           primaryName={isbe.primaryName}
-          initialTab={saved.encyclopedia?.tab ?? isbe.tab ?? null}
-          initialExpanded={saved.encyclopedia?.expanded ?? initialExpanded}
-          initialExpandedBooks={saved.encyclopedia?.expandedBooks ?? initialExpandedBooks}
-          initialVisited={saved.encyclopedia?.visited ?? initialVisited}
-          initialTrail={saved.encyclopedia?.trail ?? []}
+          initialTab={isbeSaved?.tab ?? isbe.tab ?? null}
+          initialExpanded={isbeSaved?.expanded ?? initialExpanded}
+          initialExpandedBooks={isbeSaved?.expandedBooks ?? initialExpandedBooks}
+          initialVisited={isbeSaved?.visited ?? initialVisited}
+          initialTrail={isbe.trail ?? isbeSaved?.trail ?? []}
           onClose={close}
           onPopOut={popOutIsbe}
         />
@@ -382,7 +388,7 @@
           lookup={person.lookup}
           personId={person.personId}
           clickedWord={person.clickedWord}
-          initialTrail={saved.people?.trail ?? []}
+          initialTrail={person.trail ?? saved.people?.trail ?? []}
           initialScrollTop={saved.people?.scrollTop ?? 0}
           initialScrollFor={saved.people?.personId ?? null}
           initialVisited={saved.people?.visited ?? []}
@@ -409,11 +415,11 @@
           bind:this={content}
           strongsId={strongs.strongsId}
           search={strongs.search}
-          initialTrail={saved.strongs?.trail ?? []}
-          initialTab={saved.strongs?.tab ?? null}
-          initialScrollTop={saved.strongs?.scrollTop ?? 0}
-          initialScrollFor={saved.strongs?.strongsId ?? null}
-          initialView={saved.strongs?.view ?? null}
+          initialTrail={strongsSaved?.trail ?? []}
+          initialTab={strongsSaved?.tab ?? null}
+          initialScrollTop={strongsSaved?.scrollTop ?? 0}
+          initialScrollFor={strongsSaved?.strongsId ?? null}
+          initialView={strongsSaved?.view ?? null}
           onSnapshot={(snap) => remember("strongs", snap)}
           onClose={close}
           onPopOut={popOutStrongs}

@@ -14,7 +14,8 @@
   import { firstForm } from "../../lib/strongs/collate";
   import { packInstallFinished } from "../../adapters/db-manager";
   import { resolveWorks, EMPTY_WORKS, type WorksResolution, type LibraryRow } from "../../adapters/lexicon-lookup.js";
-  import { openWorkSubject, openWorkIndex, carriedWorks, type WorkKey } from "../../lib/openWork";
+  import { openWorkSubject, openWorkIndex, openNameFromStrongs, carriedWorks, type WorkKey } from "../../lib/openWork";
+  import type { NameTarget } from "../../lib/strongs/kjvNames";
   import { windowStore } from "../../lib/stores/windowStore";
   import { cardJumpToVerse, lookupReader, readerState, navigationStore, MAIN_READER } from "../../stores/navigationStore";
   import { strongsModalStore } from "../../stores/strongsModalStore";
@@ -261,6 +262,14 @@
       trail = [...trail, { id: entry.id, name: crumbName(entry) }];
     }
     openEntry(id);
+  }
+
+  /** A name among the KJV renderings, followed to its bio, place or article,
+   *  with this entry on that card's back trail. */
+  function followName(target: NameTarget) {
+    const snap = viewSnapshot();
+    if (!entry || !snap) return;
+    openNameFromStrongs(target, { ...snap, name: crumbName(entry) }, works?.strongs ?? { id: entry.id }, windowId);
   }
 
   /** Escape comes here before the host closes — see IsbeContent.handleBack. */
@@ -512,6 +521,7 @@
           onVerse={goToVerse}
           {readerTranslation}
           onOpenEntry={followEntry}
+          onOpenName={followName}
           onTab={persistTab}
           initialView={arrivalView}
           onRestored={entryFilled}

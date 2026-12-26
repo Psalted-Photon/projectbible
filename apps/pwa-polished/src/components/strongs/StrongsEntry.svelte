@@ -31,6 +31,7 @@
     type EntryView,
     type Meaning,
   } from "../../lib/strongs/entry";
+  import { loadNameTargets, renderingKey, type NameTarget } from "../../lib/strongs/kjvNames";
   import type { RelatedWords } from "../../adapters/lexicon-lookup";
   import { reveal } from "../../lib/motion";
   import { showOriginalWordAt } from "../OriginalWordPopup.svelte";
@@ -48,6 +49,8 @@
   /** Another entry asked for from this one: a related word, a number named
    *  in the text, or another of a split number's meanings. */
   export let onOpenEntry: (id: string) => void;
+  /** A name among the KJV renderings: its bio, place or article. */
+  export let onOpenName: (target: NameTarget) => void;
   /** Reports a tab change, so a window can keep it. */
   export let onTab: ((tab: EntryTab) => void) | null = null;
   /** The translation a verse tap lands in, which picks the English under each preview. */
@@ -349,6 +352,28 @@
   $: kjvRenderings = entry.kjvUsage ? parseKjvUsage(entry.kjvUsage) : [];
   $: kjvHasMarkers = kjvRenderings.some((r) => r.marker);
 
+  /** The renderings that are names with something to open. Worked out after the
+   *  entry is up, since it reads every verse the word is in; until then they
+   *  are plain, at the same size, so nothing moves when they light up. */
+  let nameTargets = new Map<string, NameTarget>();
+  let nameTargetsFor = "";
+  $: if (entry.id !== nameTargetsFor) {
+    const id = (nameTargetsFor = entry.id);
+    nameTargets = new Map();
+    loadNameTargets(entry, entry.kjvUsage ? parseKjvUsage(entry.kjvUsage) : [])
+      .then((found) => {
+        if (nameTargetsFor === id) nameTargets = found;
+      })
+      .catch(() => {
+        // They stay plain.
+      });
+  }
+
+  function nameTitle(target: NameTarget): string {
+    if (target.work === "people") return `Open ${target.person.person.displayTitle || target.person.person.name}’s bio`;
+    return target.entry.kind === "place" ? `Open the place: ${target.entry.primaryName}` : `Open the article: ${target.entry.primaryName}`;
+  }
+
   /** Handle clicks on rendered Strong's markup — verse references and
    *  Strong's numbers. */
   function handleDefinitionClick(e: MouseEvent) {
@@ -483,12 +508,20 @@
         <div class="info-section">
           <h3>KJV renderings</h3>
           <div class="renderings">
-            {#each kjvRenderings as r (r.text + (r.marker ?? ""))}
-              <span class="rendering" class:marked={r.marker}>
+            {#each kjvRenderings as r (renderingKey(r))}
+              {@const target = nameTargets.get(renderingKey(r))}
+              <svelte:element
+                this={target ? "button" : "span"}
+                class="rendering"
+                class:marked={r.marker}
+                class:linked={target}
+                title={target ? nameTitle(target) : undefined}
+                on:click={() => target && onOpenName(target)}
+              >
                 {#if r.marker === "supplied"}<span class="rend-mark" title="Supplied by the KJV translators — nothing stands behind it in the Greek">✛</span>{/if}
                 {#if r.marker === "combined"}<span class="rend-mark" title="Rendered only in combination with another word">+</span>{/if}
                 {r.text}
-              </span>
+              </svelte:element>
             {/each}
           </div>
           {#if kjvHasMarkers}
@@ -1080,12 +1113,27 @@
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 4px;
     color: var(--text-color, #dfe2e8);
+    font-family: inherit;
     font-size: 12.5px;
+    line-height: inherit;
     padding: 3px 8px;
   }
 
   .rendering.marked {
     border-style: dashed;
+  }
+
+  /* A name that opens a bio, a place or an article. Color only: the pill keeps
+     its size, so lighting up moves nothing. */
+  .rendering.linked {
+    background: color-mix(in srgb, var(--color-primary, #4a90e2) 14%, transparent);
+    border-color: color-mix(in srgb, var(--color-primary, #4a90e2) 55%, transparent);
+    color: var(--color-primary, #4a90e2);
+    cursor: pointer;
+  }
+
+  .rendering.linked:hover {
+    background: color-mix(in srgb, var(--color-primary, #4a90e2) 26%, transparent);
   }
 
   .rend-mark {
