@@ -33,6 +33,8 @@ import 'leaflet/dist/leaflet.css';
 // because both maps draw names — the docked one and the bare one.
 import './labels.css';
 import { OverlayHost, ErasOverlay, JourneysOverlay } from './overlays.js';
+import { RegionOverlay } from './region-overlay.js';
+import { eraOrder } from './regions.js';
 import { LabelEngine } from './labels.js';
 import { BiblicalPlaces, haversine, bookName, distance } from './places.js';
 import { Paper } from './paper.js';
@@ -45,6 +47,9 @@ const PANES = [
   // above the land they divide, below every ancient border laid over them.
   ['rivers', 380], ['coast', 400], ['borders', 410], ['graticule', 420],
   ['overlay-sea', 480], ['overlay-fill', 500], ['overlay-line', 520],
+  // The one region sent to the map, over the era's lands and out of reach of
+  // the ink wobble the two panes above take on in the oldest eras.
+  ['region', 540],
   // The overlay letters into its own pane. Sharing one with the basemap's
   // labels would mean two owners of a single opacity, so fading the basemap
   // would silently fade the overlay's names with it.
@@ -188,6 +193,11 @@ export const SOURCES = {
     name: 'OpenBible.info',
     terms: 'CC BY 4.0 — attribution required.',
     url: 'https://www.openbible.info/geo/',
+  },
+  ibm: {
+    name: 'Interactive Bible Map',
+    terms: 'ODbL 1.0 — attribution required.',
+    url: 'https://github.com/jameshuangdevelop/interactive-bible-map',
   },
   geonames: {
     name: 'GeoNames',
@@ -422,6 +432,10 @@ export function createAtlasMap(container, options = {}) {
   let host = null;
   let timeline = null;
   let journeys = null;
+  /** The region sent to the map, drawn as an area. */
+  let region = null;
+  /** Moved on by every pin or region, so a slow search for a shape can't land late. */
+  let regionTicket = 0;
   let destroyed = false;
 
   /**
@@ -608,9 +622,14 @@ export function createAtlasMap(container, options = {}) {
     const out = [];
     if (basemapKind === 'parchment') out.push(SOURCES.naturalEarth, SOURCES.osm);
     else out.push(SOURCES.esri);
-    if (timeline?.enabled) out.push(SOURCES.awmc, SOURCES.dare, SOURCES.openbible);
+    if (timeline?.enabled) {
+      out.push(SOURCES.awmc, SOURCES.dare, SOURCES.openbible);
+      if (timeline.usesIbm) out.push(SOURCES.ibm);
+    }
+    for (const key of region?.sourceKeys ?? []) out.push(SOURCES[key]);
     if (townRows.length) out.push(SOURCES.geonames);
-    return out;
+    // The eras and a region can owe the same source.
+    return [...new Set(out)];
   }
 
   // --------------------------------------------------------------- the dots
@@ -703,7 +722,12 @@ export function createAtlasMap(container, options = {}) {
 
   // ------------------------------------------------------------- lettering
 
+  /** Moved on by every pass, so one overtaken mid-fetch stops instead of lettering everything twice. */
+  let labelPass = 0;
+
   async function drawLabels() {
+    const pass = ++labelPass;
+    const stale = () => destroyed || pass !== labelPass;
     labels.reset();
 
     const z = map.getZoom();
@@ -713,6 +737,7 @@ export function createAtlasMap(container, options = {}) {
     // out of their way. Their names still go in last, below. This used to sit
     // after the early return, so with names off the dots stayed where the last
     // pass left them.
+    if (biblical) biblical.hidden = region?.hiddenPlaces ?? null;
     const shownBiblical = biblical?.draw(z, bounds, selectedId) ?? [];
 
     // Town dots belong to the drawn map with its names on, close in. Nothing
@@ -725,13 +750,23 @@ export function createAtlasMap(container, options = {}) {
       townShown = [];
     }
 
-    if (!showLabels && !timeline?.enabled) { labels.render(); return; }
-
-    const detail = detailFor(z);
     const pad = 0.35;
     const inView = (lat, lon) =>
       lat > bounds.getSouth() - pad && lat < bounds.getNorth() + pad &&
       lon > bounds.getWest() - pad && lon < bounds.getEast() + pad;
+
+    if (!showLabels && !timeline?.enabled) {
+      // A region's outline means nothing without its name, so those few stay.
+      if (region?.enabled) for (const c of region.labelCandidates(z, inView)) labels.add(c);
+      labels.render();
+      return;
+    }
+
+    const detail = detailFor(z);
+    // Names the region letters itself: today's Syria, or the era's own, would
+    // otherwise be written a second time beside it.
+    const taken = region?.ownNames ?? null;
+    const isTaken = (text) => taken?.has(String(text).toLowerCase()) ?? false;
 
     // Basemap lettering. Skipped entirely on a tile basemap, which draws its own.
     if (showLabels && basemapKind === 'parchment') {
@@ -744,10 +779,10 @@ export function createAtlasMap(container, options = {}) {
         const entry = index.basemap[layerKind]?.[detail];
         if (!entry) continue;
         const fc = await getJson(entry.file);
-        if (destroyed) return;
+        if (stale()) return;
         for (const f of fc.features) {
           const name = f.properties?.name ?? f.properties?.NAME;
-          if (!name) continue;
+          if (!name || isTaken(name)) continue;
           const c = centroid(f.geometry);
           if (!c || !inView(c[0], c[1])) continue;
           labels.add({ lat: c[0], lon: c[1], text: name, kind, priority, shape: 'area' });
@@ -759,7 +794,7 @@ export function createAtlasMap(container, options = {}) {
         const entry = index.basemap.terrain?.[detail];
         if (entry) {
           const fc = await getJson(entry.file);
-          if (destroyed) return;
+          if (stale()) return;
           for (const f of fc.features) {
             const name = f.properties?.NAME;
             if (!name) continue;
@@ -775,7 +810,7 @@ export function createAtlasMap(container, options = {}) {
       // both would only label everything twice.
       if (z >= 3.5 && z < 6) {
         cities ??= await getJson(index.points.city.file);
-        if (destroyed) return;
+        if (stale()) return;
         const limit = z < 5 ? 2 : 4;
         for (const c of cities) {
           if (c.rank > limit || !inView(c.lat, c.lon)) continue;
@@ -794,7 +829,7 @@ export function createAtlasMap(container, options = {}) {
       // resort, not the normal case.
       if (z >= 6) {
         await drawTownDots(bounds, z);
-        if (destroyed) return;
+        if (stale()) return;
         for (const r of townShown) {
           if (!inView(r.lat, r.lon)) continue;
           const water = r.fclass === 'H';
@@ -811,7 +846,7 @@ export function createAtlasMap(container, options = {}) {
 
       if (z >= 5 && agedness() < 0.35) {
         peaks ??= await getJson(index.points.peak.file);
-        if (destroyed) return;
+        if (stale()) return;
         for (const pk of peaks) {
           if (!inView(pk.lat, pk.lon)) continue;
           const text = pk.elevation ? `▲ ${pk.name} ${Math.round(pk.elevation)}m` : `▲ ${pk.name}`;
@@ -830,13 +865,13 @@ export function createAtlasMap(container, options = {}) {
     // dates each name, so Phrygia and Bithynia appear when they existed.
     if (timeline?.enabled) {
       ancientNames ??= await getJson(index.ancientNames.file);
-      if (destroyed) return;
+      if (stale()) return;
       const era = timeline.era;
       const mid = (era.year_start + era.year_end) / 2;
       for (const n of ancientNames) {
         // Null bounds mean undated rather than never — keep those throughout.
         if (n.a != null && n.b != null && (mid < n.a || mid > n.b)) continue;
-        if (!inView(n.y, n.x)) continue;
+        if (!inView(n.y, n.x) || isTaken(n.n)) continue;
         if (n.k === 'mountain' && z < 5.5) continue;
         if (n.k === 'island' && z < 5) continue;
         labels.add({
@@ -852,7 +887,10 @@ export function createAtlasMap(container, options = {}) {
     // out blind to each other and collide however careful each was alone.
     for (const ov of host?.list() ?? []) {
       if (!ov.enabled || !ov.labelCandidates) continue;
-      for (const c of ov.labelCandidates(z, inView)) labels.add(c);
+      for (const c of ov.labelCandidates(z, inView)) {
+        if (ov !== region && c.shape === 'area' && isTaken(c.text)) continue;
+        labels.add(c);
+      }
     }
 
     // Biblical names go in last. Their dots, drawn at the top of the pass, sit
@@ -869,7 +907,7 @@ export function createAtlasMap(container, options = {}) {
 
     applyAgeing();
     await drawRidges(z, bounds);
-    if (destroyed) return;
+    if (stale()) return;
 
     const { placed, dropped } = labels.render();
     labelStats = { placed, dropped };
@@ -1442,7 +1480,11 @@ export function createAtlasMap(container, options = {}) {
    * finding Capernaum and being told only that it exists would be a wasted
    * answer.
    */
-  function goToScripture(entry) {
+  async function goToScripture(entry, { book = null } = {}) {
+    if (entry.place?.t === 'region' && !measuring) {
+      openPlaceWith(entry.place, null, { move: false });
+      if (await showRegion(entry.place.id, { book, keepEra: true })) return;
+    }
     dropPin(entry.lat, entry.lon);
     map.flyTo([entry.lat, entry.lon], entry.kind === 'ancient' ? 7 : 11, { duration: 1.1 });
     if (entry.kind === 'biblical' && entry.place) openPlace(entry.place);
@@ -1457,6 +1499,54 @@ export function createAtlasMap(container, options = {}) {
         nearest: null,
       });
     }
+  }
+
+  // --------------------------------------------------------- a region sent here
+
+  /**
+   * Draw a region as an area and frame it.
+   *
+   * The era comes from the book being read, and the eras overlay moves to it if
+   * it is on. `keepEra` holds that overlay where it is instead, for a map that
+   * was asked for a year or that the reader has already set to an era.
+   *
+   * Answers false when there is no area to draw: a town, a region with no known
+   * shape, or a map pack from before shapes knew their places. The caller drops
+   * a pin then. True also covers being overtaken by a newer request.
+   */
+  async function showRegion(id, { book = null, keepEra = false } = {}) {
+    const ticket = ++regionTicket;
+    if (!region || biblicalPlaceById(id)?.t !== 'region') return false;
+
+    const fixed = keepEra && timeline?.enabled ? timeline.index : null;
+    const osis = parsePassage(book)?.book ?? null;
+    const found = await region.find(id, eraOrder(index.eras, osis, fixed));
+    const overtaken = () => destroyed || ticket !== regionTicket;
+    if (overtaken()) return true;
+    if (!found) return false;
+
+    await clearRegion();
+    if (searchPin) { map.removeLayer(searchPin); searchPin = null; }
+    if (timeline?.enabled && !keepEra) await timeline.setEra(found.eraIndex);
+    if (overtaken()) return true;
+
+    region.setRegion(found);
+    await host.setEnabled('region', true);
+    emit.layers();
+    // Two frames, as in openPlaceWith: a card opening with it has to be
+    // measured before the clear space it leaves is known.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!overtaken()) fitClear(region.bounds, { maxZoom: 12, pad: 24 });
+    }));
+    return true;
+  }
+
+  /** Take the region off the map, and out of the Layers panel with it. */
+  async function clearRegion() {
+    if (!region?.region) return;
+    await host.setEnabled('region', false);
+    region.setRegion(null);
+    emit.layers();
   }
 
   /** Pull all the way out, for getting un-lost after zooming deep. */
@@ -1545,7 +1635,14 @@ export function createAtlasMap(container, options = {}) {
     }, 160);
   }
   map.on('moveend zoomend', scheduleRedraw);
-  if (!slim) map.on('click', (e) => { if (!pickDotAt(e)) openPoint(e.latlng); });
+  if (!slim) {
+    map.on('click', (e) => {
+      if (pickDotAt(e)) return;
+      const land = measuring ? null : region?.placeAt(e.latlng);
+      if (land) openPlaceWith(land, null, { move: false });
+      else openPoint(e.latlng);
+    });
+  }
 
   // ------------------------------------------------------------ the timeline
 
@@ -1621,7 +1718,12 @@ export function createAtlasMap(container, options = {}) {
 
     const overlayPlaces = await getJson(index.overlayPlaces.file);
     timeline = host.register(new ErasOverlay({ eras: index.eras, places: overlayPlaces }));
-    timeline.onEraChange = (era) => emit.era(era);
+    region = host.register(new RegionOverlay({ timeline, placeById: biblicalPlaceById }));
+    timeline.onEraChange = (era) => {
+      emit.era(era);
+      // Its outline belongs to one era, so it leaves when the slider does.
+      if (region.region && region.region.eraId !== era.id) void clearRegion();
+    };
     timeline.onDrawn = () => options.onEraDrawn?.();
 
     // Journeys, registered beside the timeline and independent of it: they do not
@@ -1740,7 +1842,11 @@ export function createAtlasMap(container, options = {}) {
     },
 
     async setOverlayEnabled(id, on) {
+      // Eras switched on over a region open at the region's own era.
+      if (id === 'eras' && on && region?.enabled) await timeline.setEra(region.region.eraIndex);
       await host?.setEnabled(id, on);
+      // The eras name the lands around it, so its own outlines come and go.
+      if (id === 'eras' && region?.enabled) region.draw();
       emit.layers();
       await drawLabels();
     },
@@ -1803,6 +1909,8 @@ export function createAtlasMap(container, options = {}) {
       // underneath rather than as a question.
       openPlaceWith(place, journeyContext(stop, route, i, visitsFor(stop)), { force: true });
     },
+    showRegion,
+    clearRegion,
     wholeWorld,
     followPassage,
     clearPassage,
@@ -1811,6 +1919,8 @@ export function createAtlasMap(container, options = {}) {
 
     /** A single marker and nothing else — what the encyclopedia's tab wants. */
     markPlace(lat, lon, label) {
+      regionTicket++;
+      void clearRegion();
       dropPin(lat, lon, label ? `<strong>${label}</strong>` : null);
       map.setView([lat, lon], Math.max(map.getZoom(), 9));
     },

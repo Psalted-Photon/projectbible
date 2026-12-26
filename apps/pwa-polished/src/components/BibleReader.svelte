@@ -6726,7 +6726,7 @@
                 modernName: place.modernName,
                 placeType: place.type,
                 placeId: place.placeId,
-              }]);
+              }], { book: mapPersonRef?.book });
               if (opened) closeRing();
               return;
             }

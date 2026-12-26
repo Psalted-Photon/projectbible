@@ -60,6 +60,11 @@ export interface MapTarget {
    * borders of that time, before marking the places.
    */
   year?: number;
+  /**
+   * The book open where the place was sent from ("Luke"). It picks the era a
+   * region's borders are drawn from: Judea in Ezra is not Judea in Acts.
+   */
+  book?: string;
 }
 
 export interface WindowState {

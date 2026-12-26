@@ -148,12 +148,19 @@
   // A handoff can arrive long after mount, because the reader reuses an open map
   // window rather than stacking a second one. Watching the seat here is what
   // makes the second and third handoff work as well as the first.
-  $: if (atlas && target && target.seq !== appliedTargetSeq) applyTarget(target);
+  // Not while it is still starting: the region shapes are not ready then, so a
+  // region would land as a pin first. onMount acts on the target once it is up.
+  $: if (atlas && !loading && target && target.seq !== appliedTargetSeq) applyTarget(target);
 
   $: approximate = timelineOn && era && era.confidence !== 'attested';
   // The key goes when the era card opens or a surveyed era arrives; its note goes with it.
   $: if (!approximate || cardShown) approxTipPinned = false;
-  $: sources = atlas?.sources ?? [];
+  // Named so it is read again when any of them changes: what is owed a credit
+  // is whatever is on the map right now, and `atlas` itself is only set once.
+  $: sources = sourcesFor(openPanel, overlays, era, basemapKind);
+  function sourcesFor(..._changed: unknown[]) {
+    return atlas?.sources ?? [];
+  }
 
   // Tell the map how much of itself the info panel is covering, so it can put
   // the city it just opened in the space that is left rather than underneath
@@ -330,19 +337,29 @@
   /**
    * Act on a handoff from the reader: drop the markers it sent and move to them.
    *
-   * One marker is a place and gets the close-in treatment. Several is a person
+   * One marker is a place: a region is drawn as the area it covered, and
+   * anything else gets a pin and the close-in treatment. Several is a person
    * — their places are scattered, so the useful view is all of them at once.
    */
-  function applyTarget(next: MapTarget) {
+  async function applyTarget(next: MapTarget) {
     appliedTargetSeq = next.seq;
-    if (next.year != null && atlas) void showYear(next.year);
+    const yearShown = next.year != null && atlas ? showYear(next.year) : null;
     const markers = next.markers ?? [];
     if (!markers.length || !atlas) return;
 
     if (markers.length === 1) {
       const m = markers[0];
+      if (m.placeId) {
+        // A year sent along has picked the era already, so let it land first.
+        const keepEra = yearShown !== null;
+        await yearShown?.catch(() => {});
+        if (!atlas || appliedTargetSeq !== next.seq) return;
+        const drawn = await atlas.showRegion(m.placeId, { book: next.book, keepEra }).catch(() => false);
+        if (drawn || !atlas || appliedTargetSeq !== next.seq) return;
+      }
       atlas.markPlace(m.latitude, m.longitude, m.name);
     } else {
+      void atlas.clearRegion();
       atlas.map.flyToBounds(
         markers.map((m) => [m.latitude, m.longitude]),
         { padding: [60, 60], maxZoom: 9, duration: 1 }
@@ -586,7 +603,7 @@
   }
 
   function pickScripture(entry: any) {
-    atlas?.goToScripture(entry);
+    void atlas?.goToScripture(entry, { book: get(navigationStore).book });
     cancelSearch();
     resultsOpen = false;
   }

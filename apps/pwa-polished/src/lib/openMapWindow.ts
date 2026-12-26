@@ -19,6 +19,7 @@
 import { get } from 'svelte/store';
 import { windowStore, type MapMarker, type MapTarget } from './stores/windowStore';
 import { dockEdge, DOCK_SIZE } from './dockEdge';
+import { navigationStore } from '../stores/navigationStore';
 
 /** Bumped per handoff so the map can tell a fresh send from its own pan write. */
 let handoffSeq = 0;
@@ -29,8 +30,11 @@ let handoffSeq = 0;
  * Returns false when there was nowhere to put it — no located markers, or the
  * six-window cap already reached. Callers use that to leave whatever they were
  * showing in place rather than closing it onto nothing.
+ *
+ * `book` is the one being read, which picks the era a region is drawn from. It
+ * defaults to the main reader's; a reader in another window passes its own.
  */
-export function openMapWindow(label: string, markers: MapMarker[], opts: { year?: number } = {}): boolean {
+export function openMapWindow(label: string, markers: MapMarker[], opts: { year?: number; book?: string } = {}): boolean {
   const located = markers.filter(
     (m) => m.latitude != null && m.longitude != null && Number.isFinite(m.latitude) && Number.isFinite(m.longitude),
   );
@@ -38,7 +42,8 @@ export function openMapWindow(label: string, markers: MapMarker[], opts: { year?
   const year = opts.year != null && Number.isFinite(opts.year) ? opts.year : undefined;
   if (!located.length && year === undefined) return false;
 
-  const target: MapTarget = { seq: ++handoffSeq, label, markers: located, ...(year !== undefined ? { year } : {}) };
+  const book = opts.book || get(navigationStore).book;
+  const target: MapTarget = { seq: ++handoffSeq, label, markers: located, book, ...(year !== undefined ? { year } : {}) };
 
   const existing = get(windowStore).find((w) => w.contentType === 'map');
   if (existing) {

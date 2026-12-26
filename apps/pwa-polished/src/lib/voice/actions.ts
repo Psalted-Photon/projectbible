@@ -449,7 +449,7 @@ function yearOf(spoken: unknown): number | null {
 const yearLabel = (year: number) => (year < 0 ? `${-year} BC` : `AD ${year}`);
 
 /** The place Scripture names (or an ancient name) that was said, from the map pack. */
-async function findPlace(name: string): Promise<{ name: string; lat: number; lon: number; modern?: string; type?: string } | null> {
+async function findPlace(name: string): Promise<{ name: string; lat: number; lon: number; modern?: string; type?: string; place?: { id: string } } | null> {
   const index = await loadAtlasIndex();
   const [places, ancient] = await Promise.all([getAtlasJson(index.biblicalPlaces.file), getAtlasJson(index.ancientNames.file)]);
   const said = name.replace(/^the\s+/i, '');
@@ -474,7 +474,7 @@ async function map(a: Record<string, any>): Promise<string> {
   const when = year != null ? ` in ${yearLabel(year)}` : '';
   if (said && !place) say(`Couldn't find ${said} on the map.`);
   if (place) {
-    const marker = { name: place.name, latitude: place.lat, longitude: place.lon, modernName: place.modern || null, placeType: place.type || null };
+    const marker = { name: place.name, latitude: place.lat, longitude: place.lon, modernName: place.modern || null, placeType: place.type || null, placeId: place.place?.id ?? null };
     if (!openMapWindow(place.name, [marker], year != null ? { year } : {})) return 'No room for another window';
     return `Map at ${place.name}${when}`;
   }

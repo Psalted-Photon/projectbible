@@ -201,7 +201,8 @@ export class LabelEngine {
         pane: c.pane,
         interactive: false,
         icon: L.divIcon({
-          // `focus` or `dim`, while one land is singled out on the map.
+          // `focus` or `dim`, while one land is singled out on the map; `near` for
+          // the lands around a region.
           className: `map-label ${c.kind}${c.emphasis ? ` ${c.emphasis}` : ''}`,
           html: c.colour ? `<span style="color:${c.colour}">${c.text}</span>` : c.text,
           iconSize: [chosen.w, chosen.h],

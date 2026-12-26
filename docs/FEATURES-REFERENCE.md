@@ -694,6 +694,8 @@ Distances go through `distance()` / `approxDistance()` in `lib/atlas/places.js`,
 
 The era layers (`region-<era>`) come from `scripts/atlas/build-atlas-pack.mjs`: OpenBible's shapes, with 22 regions taken from Interactive Bible Map (ODbL 1.0) as listed in `scripts/atlas/region-shapes.mjs`. Each outline's `places` lists the encyclopedia place ids it stands for, the same id `MapMarker.placeId` carries. `region-soft` holds regions known only as a center and a radius. `scripts/atlas/checks/regions-check.mjs` tests the built shapes against known towns.
 
+A single marker whose `placeId` is a region goes to `showRegion()` in `lib/atlas/map.js`; anything it can't draw comes back false and gets the pin. `lib/atlas/regions.js` holds the rules with no Leaflet: `eraOrder` (the era of `MapTarget.book`, then the closest era in time that has the shape), `outlineOf` (nested confidence rings become the first ring past the outer third), `isRough` (dashed edge) and `neighboursOf` (six at most). `lib/atlas/region-overlay.js` draws it in the `region` pane, or 24 stacked circles for a `region-soft` one. It also takes the dots it replaces off the map (`hiddenPlaces`), keeps other layers from repeating its names (`ownNames`) and answers taps (`placeAt`). It sits in the Layers panel only while a region is set, and an era change clears it.
+
 ### 14.3 Encyclopedia link
 
 The ISBE modal's Map tab renders a Leaflet pin bound to a popup with the entry title (`IsbeModal.svelte`), shown only when coordinates exist. See [6.2](#62-tabs).

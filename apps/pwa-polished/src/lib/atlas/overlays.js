@@ -13,6 +13,7 @@
  */
 import L from 'leaflet';
 import { assignColours, polityColour, fallbackColour } from './colours.js';
+import { pointInGeometry } from './geometry.js';
 // The journey popups group a stop's verses the way every other verse list in the
 // app is grouped, so one reads the same wherever you meet it. `haversine` is not
 // taken from there: this module exports its own, and importing the twin would be
@@ -39,7 +40,8 @@ export class OverlayHost {
   }
 
   get(id) { return this.overlays.get(id); }
-  list() { return [...this.overlays.values()]; }
+  /** Every overlay with something to show; one waiting to be given a subject is left out. */
+  list() { return [...this.overlays.values()].filter((ov) => !ov.hidden); }
 
   async setEnabled(id, on) {
     const ov = this.overlays.get(id);
@@ -78,7 +80,7 @@ export class OverlayHost {
 }
 
 /** Shared plumbing: a bag of Leaflet layers that mounts, unmounts and dims. */
-class BaseOverlay {
+export class BaseOverlay {
   constructor({ id, title, colour }) {
     this.id = id;
     this.title = title;
@@ -311,6 +313,11 @@ export class ErasOverlay extends BaseOverlay {
       }
     })();
     return this.colourJob;
+  }
+
+  /** Whether this era draws any outline taken from Interactive Bible Map. */
+  get usesIbm() {
+    return (this.namedLands ?? []).some((f) => f.properties?.source === 'ibm');
   }
 
   /** 0 at the oldest era, 1 at the newest — drives the aging ramp. */
@@ -607,30 +614,6 @@ export function centroid(geom) {
   return best;
 }
 
-/** Ray casting, for "what am I standing in". */
-function pointInRing(pt, ring) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i], [xj, yj] = ring[j];
-    if ((yi > pt[1]) !== (yj > pt[1]) &&
-        pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
-export function pointInGeometry(pt, geom) {
-  const polys = geom.type === 'Polygon' ? [geom.coordinates]
-              : geom.type === 'MultiPolygon' ? geom.coordinates : [];
-  for (const poly of polys) {
-    if (!poly.length || !pointInRing(pt, poly[0])) continue;
-    // A hit inside a hole is not a hit.
-    let inHole = false;
-    for (let h = 1; h < poly.length; h++) if (pointInRing(pt, poly[h])) { inHole = true; break; }
-    if (!inHole) return true;
-  }
-  return false;
-}
-
 export function haversine(lat1, lon1, lat2, lon2) {
   const R = 6371, rad = Math.PI / 180;
   const dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
@@ -708,7 +691,7 @@ const JOINT_KM = 60;
  * asserts it, so anything else returning unchanged is the right failure: a
  * color that renders at full strength is a missed fade, not a broken label.
  */
-function withAlpha(hex, alpha) {
+export function withAlpha(hex, alpha) {
   if (alpha >= 1) return hex;
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex ?? '');
   if (!m) return hex;

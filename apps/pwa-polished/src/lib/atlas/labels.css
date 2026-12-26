@@ -290,3 +290,5 @@
   text-shadow: 0 0 3px #f6eedb, 0 0 7px #f6eedb, 0 0 14px #fff6df, 0 0 22px #fff6df;
 }
 .map-label.dim { opacity: .35; }
+/* The lands around a region: there to be read, but quieter than the region. */
+.map-label.near { opacity: .72; }

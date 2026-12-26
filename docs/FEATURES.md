@@ -473,6 +473,7 @@ Three classic daily devotionals in one free pack (Devotionals, about 9 MB, publi
 - **Map pane** — open a map beside the text.
 - **Places in the verse you're reading** can be looked up directly.
 - **Search for a place** by name.
+- **Regions as areas** — send a region such as Judea or Moab to the map and it is filled in with a border, with its neighbors outlined and named. The book you're reading picks the time period. A dashed border means the edge is a rough guess, and a soft glow means only the general area is known. Towns still get a pin.
 - **How far, how long** — tap the ruler in the map bar, then two places. The card gives the distance as the crow flies and roughly by road, about how long the trip took on foot, by donkey caravan and on horseback, and the verses that name both places. Swap the ends or measure again from the card. Every distance on the map follows the US/Metric setting.
 - **Historical layers** — map layers for different biblical time periods, selectable by period or by year, so you can see the world as it was rather than as it is.
 - **Places by type** — cities, regions, water features, and so on.

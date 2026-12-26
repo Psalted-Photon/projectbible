@@ -125,6 +125,8 @@ export class BiblicalPlaces {
     this.pane = pane;
     this.layer = null;
     this.visible = false;
+    /** Ids left off for now, because the map is drawing them as areas. */
+    this.hidden = null;
     this.onOpen = () => {};
     /** A tap on a dot. The full map swaps this for its chooser. */
     this.onTap = (_e, place) => this.onOpen(place);
@@ -143,7 +145,7 @@ export class BiblicalPlaces {
     const cap = zoom < 5 ? 40 : zoom < 7 ? 120 : zoom < 9 ? 320 : 900;
     const out = [];
     for (const p of this.places) {
-      if (!bounds.contains([p.y, p.x])) continue;
+      if (!bounds.contains([p.y, p.x]) || this.hidden?.has(p.id)) continue;
       out.push(p);
       if (out.length >= cap) break;
     }
