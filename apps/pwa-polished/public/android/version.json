@@ -1,12 +1,12 @@
 {
-  "versionCode": 517237,
-  "versionName": "2026.12.25.2",
+  "versionCode": 517954,
+  "versionName": "2026.12.26",
   "published": "2026-12-26",
-  "notes": "Regions are now drawn as areas on the map. Send Judea, Moab or Galatia to the map and it fills in with a border, with its neighbors outlined and named. The book you're reading picks the time period. Towns still get a pin. Reading Plans are all new too, and your existing plans and progress carry over.",
+  "notes": "Read Aloud no longer stops to load once it starts, and shows how far along it is while it gets ready. In commentaries and devotionals it says references the way you would: (Jn 3:15) is \"John three fifteen\". Tapping a commentary pill opens a real window you can resize and move. More names open their bio, including Quirinius, Phoebe and Clopas, and names in the Strong's KJV list are now links.",
   "apk": {
-    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2026.12.25.2/irisBible-2026.12.25.2.apk",
-    "bytes": 987457512,
-    "sha256": "99064a0a369a18c5bddfff7ffbe3b57fc70bf7dabc2a36aa588836dabbf114e1"
+    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2026.12.26/irisBible-2026.12.26.apk",
+    "bytes": 987468692,
+    "sha256": "aa99f85ca081e6c4d38b964008e8cb336845965b2970d87dc7955ac3272361cf"
   },
   "minAndroid": "7.0"
 }
