@@ -11,11 +11,16 @@
  *              real surveyed borders exist (Persia onward).
  *   region     for earlier eras, where no one knows where the borders ran: the
  *              lands Scripture names in that period, drawn from OpenBible as
- *              probability bands rather than invented lines.
+ *              probability bands rather than invented lines. Most New Testament
+ *              regions come from Interactive Bible Map instead, which follows
+ *              Josephus and Strabo; region-shapes.mjs says which and why.
+ *   region-soft  the few regions known only as "about 50 km around Mount
+ *              Sinai": a center and a radius, no outline.
  *   overlay    roads, walls, aqueducts and cities, available on any era.
  *
- * Sources and licenses, both attribution-only:
+ * Sources and licenses:
  *   AWMC / Barrington Atlas  — ODbL 1.0
+ *   Interactive Bible Map    — ODbL 1.0
  *   OpenBible.info           — CC BY 4.0
  */
 import fs from 'fs';
@@ -23,10 +28,12 @@ import path from 'path';
 import Database from 'better-sqlite3';
 import { ERAS } from './eras.mjs';
 import { simplifyCollection, countPoints } from '../lib/geo-simplify.mjs';
+import { REGION_SHAPES } from './region-shapes.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1'), '../..');
 const AWMC = path.join(ROOT, 'data-sources/maps/downloads/awmc/geodata');
 const OB_GEOM = path.join(ROOT, 'data-sources/maps/downloads/openbible-geometry');
+const IBM = path.join(ROOT, 'data-sources/maps/downloads/interactive-bible-map');
 const OUT = path.join(ROOT, 'packs/atlas.sqlite');
 
 /** Atlas zoom never needs survey precision; ~200 m is invisible here. */
@@ -258,8 +265,14 @@ for (const row of ob.prepare('SELECT id, friendly_id, identifications_json FROM 
   let idents;
   try { idents = JSON.parse(row.identifications_json); } catch { continue; }
 
-  const entry = { name: row.friendly_id, geomId: null, lat: null, lon: null, kind: null };
+  const entry = { id: row.friendly_id, name: row.friendly_id, geomId: null, circle: null, lat: null, lon: null, kind: null };
+  // Guesses come best first. When the best is only a circle, a later guess's
+  // outline stands in for it only if it scored at least half as well: Joshua's
+  // Goshen, in the hills of Judah, was being drawn as Egypt's.
+  let circleScore = null;
   for (const ident of idents || []) {
+    const score = ident.score?.time_total ?? 0;
+    const tooWeak = circleScore != null && score < circleScore / 2;
     for (const res of ident.resolutions || []) {
       if (!entry.kind) entry.kind = res.type || null;
       if (entry.lat == null && typeof res.lonlat === 'string') {
@@ -267,10 +280,19 @@ for (const row of ob.prepare('SELECT id, friendly_id, identifications_json FROM 
         if (Number.isFinite(lat) && Number.isFinite(lon)) { entry.lat = lat; entry.lon = lon; }
       }
       const shape = res.ancient_geometry;
-      if (!entry.geomId && (shape === 'polygon' || shape === 'rough_boundary' || shape === 'isobands')) {
+      if (!entry.geomId && !tooWeak && (shape === 'polygon' || shape === 'rough_boundary' || shape === 'isobands')) {
         const roles = res.geojson_roles || {};
         const role = roles.simplified_precise || roles.geometry || roles.precise;
         if (role?.id && fs.existsSync(path.join(OB_GEOM, `${role.id}.geojson`))) entry.geomId = role.id;
+        // OpenBible writes "about 50 km around Mount Sinai" as `m….50000m`.
+        const metres = /\.(\d+)m$/.exec(roles.center?.id ?? '')?.[1];
+        if (!entry.circle && metres && typeof res.lonlat === 'string') {
+          const [lon, lat] = res.lonlat.split(',').map(Number);
+          if (Number.isFinite(lat) && Number.isFinite(lon)) {
+            entry.circle = { lat, lon, metres: Number(metres) };
+            circleScore = score;
+          }
+        }
       }
     }
   }
@@ -280,6 +302,27 @@ for (const row of ob.prepare('SELECT id, friendly_id, identifications_json FROM 
 /** Strip OpenBible's disambiguation suffix: "Moab 1" reads as "Moab". */
 const cleanName = (n) => n.replace(/\s+\d+$/, '');
 
+/** Shapes taken from Interactive Bible Map, by the place they stand in for. */
+const borrowed = new Map();
+{
+  const files = new Map();
+  const known = new Set([...places.values()].map((p) => p.id));
+  for (const entry of REGION_SHAPES) {
+    if (!files.has(entry.file)) files.set(entry.file, readJson(path.join(IBM, `${entry.file}.geojson`)).features);
+    const f = files.get(entry.file).find((x) => (x.id ?? x.properties.areaId) === entry.shape);
+    if (!f) throw new Error(`No shape "${entry.shape}" in ${entry.file}`);
+    if (!known.has(entry.id)) throw new Error(`No place "${entry.id}" in OpenBible`);
+    borrowed.set(entry.id, { ...entry, geometry: f.geometry, certainty: f.properties.confidence ?? 'medium' });
+  }
+}
+
+/** Which shape a place is drawn with in an era, as a key; null for none. */
+function shapeKey(place, eraId) {
+  const b = borrowed.get(place.id);
+  if (b && (!b.eras || b.eras.includes(eraId))) return `ibm:${b.shape}`;
+  return place.geomId;
+}
+
 for (const era of ERAS) {
   if (!era.books?.length) continue;
   const books = new Set(era.books);
@@ -288,6 +331,16 @@ for (const era of ERAS) {
   const seenGeom = new Set();
   let pointCount = 0;
 
+  // Every place a shape stands for, not just the one it is lettered with:
+  // Shinar and Babylonia are one outline, and a tap on either should find it.
+  const placesByShape = new Map();
+  for (const place of places.values()) {
+    const key = shapeKey(place, era.id);
+    if (!key) continue;
+    if (!placesByShape.has(key)) placesByShape.set(key, []);
+    placesByShape.get(key).push(place.id);
+  }
+
   for (const [placeId, place] of places) {
     const byBook = versesByPlace.get(placeId);
     if (!byBook) continue;
@@ -295,8 +348,25 @@ for (const era of ERAS) {
     for (const [book, n] of byBook) if (books.has(book)) verses += n;
     if (!verses) continue;
 
-    if (place.geomId && !seenGeom.has(place.geomId)) {
-      seenGeom.add(place.geomId);
+    const key = shapeKey(place, era.id);
+    if (key?.startsWith('ibm:') && !seenGeom.has(key)) {
+      seenGeom.add(key);
+      const b = borrowed.get(place.id);
+      regionFeatures.push({
+        type: 'Feature',
+        properties: {
+          name: cleanName(place.name),
+          kind: place.kind || '',
+          verses,
+          bands: 0,
+          source: 'ibm',
+          certainty: b.certainty,
+          places: placesByShape.get(key),
+        },
+        geometry: b.geometry,
+      });
+    } else if (key && !seenGeom.has(key)) {
+      seenGeom.add(key);
       const raw = readJson(path.join(OB_GEOM, `${place.geomId}.geojson`));
       const geom = raw.geometry ?? raw;
       if (geom?.coordinates) {
@@ -309,6 +379,7 @@ for (const era of ERAS) {
             bands: raw.properties?.format === 'isobands' ? 1 : 0,
             minConfidence: raw.properties?.min_confidence ?? null,
             maxConfidence: raw.properties?.max_confidence ?? null,
+            places: placesByShape.get(key),
           },
           geometry: geom,
         });
@@ -327,12 +398,34 @@ for (const era of ERAS) {
     regionFeatures.sort((a, b) => b.properties.verses - a.properties.verses);
     const fc = simplifyCollection(
       { type: 'FeatureCollection', features: regionFeatures },
-      { decimals: 4, tolerance: 0.001, minArea: 0, keepProps: ['name', 'kind', 'verses', 'bands', 'minConfidence', 'maxConfidence'] }
+      { decimals: 4, tolerance: 0.001, minArea: 0, keepProps: ['name', 'kind', 'verses', 'bands', 'minConfidence', 'maxConfidence', 'source', 'certainty', 'places'] }
     );
     size = addLayer(`region-${era.id}`, era.id, 'region', `Lands named in ${era.title}`, 'openbible', era.confidence, 1, fc);
   }
 
   log(`  ${era.id.padEnd(17)} ${String(regionFeatures.length).padStart(3)} lands  ${String(pointCount).padStart(4)} places  ${mb(size)}`);
+}
+
+// ------------------------------------------- regions known only as a circle
+
+/**
+ * A region with no outline still has a center and a radius. They go in a layer
+ * of their own, outside every era, so nothing draws them as a border.
+ */
+{
+  const features = [];
+  for (const place of places.values()) {
+    if (place.kind !== 'region' || place.geomId || borrowed.has(place.id) || !place.circle) continue;
+    const { lat, lon, metres } = place.circle;
+    features.push({
+      type: 'Feature',
+      properties: { name: cleanName(place.name), radius: metres, places: [place.id] },
+      geometry: { type: 'Point', coordinates: [lon, lat] },
+    });
+  }
+  addLayer('region-soft', null, 'region-soft', 'Regions known only roughly', 'openbible', 'approximate', 0,
+    { type: 'FeatureCollection', features });
+  log(`  known only as a circle: ${features.map((f) => `${f.properties.name} (${f.properties.radius / 1000} km)`).join(', ')}`);
 }
 
 ob.close();
@@ -350,8 +443,8 @@ for (const [k, v] of Object.entries({
   name: 'Historical Atlas',
   version: '1',
   description: 'A timeline of the biblical world, from the patriarchs to the later Roman empire.',
-  attribution: 'Ancient world geography © Ancient World Mapping Center (Barrington Atlas), ODbL 1.0. Biblical lands and places © OpenBible.info, CC BY 4.0.',
-  sources: 'awmc,openbible',
+  attribution: 'Ancient world geography © Ancient World Mapping Center (Barrington Atlas), ODbL 1.0. New Testament regions © Interactive Bible Map, ODbL 1.0. Biblical lands and places © OpenBible.info, CC BY 4.0.',
+  sources: 'awmc,openbible,ibm',
   built: new Date().toISOString(),
 })) meta.run(k, v);
 

@@ -6685,42 +6685,67 @@
         triggerSearch.update((n) => n + 1);
         break;
       case "map": {
-        // A character goes straight to the map window: their places are several
-        // and scattered, which is the one thing the Encyclopedia's single-marker
-        // Map tab cannot show. A place opens that tab, where the article sits a
-        // tap away, and the tab's own button carries it on to the window.
+        // Straight to the map window, for a character's places and for a place
+        // alike. The article's own Map tab is still there for anyone already
+        // reading the article.
         if (selectedIsPerson && selectedPersonPlaces.length) {
           // Left open if the six-window cap turned us down, so the tap visibly
           // did nothing rather than quietly dismissing the menu for nothing.
-          if (openMapWindow(text, selectedPersonPlaces)) showToast = false;
+          if (!openMapWindow(text, selectedPersonPlaces)) return;
           break;
         }
         const mapPersonRef = selectedVerseNumber != null
           ? { book: selBook, chapter: selChapter, verse: selectedVerseNumber }
           : null;
+        // Another word tapped while this looks the place up has a ring of its
+        // own, which must not be closed by this one finishing.
+        const mapToken = personLabelToken;
+        const closeRing = () => {
+          showToast = false;
+          extendArmed = false;
+          clearHighlights();
+        };
         (async () => {
           try {
-            const { resolveIsbeClick } = await import('../adapters/lexicon-lookup.js');
+            const { resolveIsbeClick, getIsbePlace } = await import('../adapters/lexicon-lookup.js');
             const isbe = await resolveIsbeClick({
               word: text,
               before: capturedContext?.before,
               after: capturedContext?.after,
               ref: mapPersonRef,
             });
-            if (!isbe || isbe.kind !== 'place') return;
-            isbeModalStore.open({
-              kind: 'place',
-              entryId: isbe.entryId,
-              placeId: isbe.placeId ?? null,
-              primaryName: isbe.primaryName,
-              tab: 'map',
-            });
+            if (mapToken !== personLabelToken) return;
+            const place = isbe?.placeId ? await getIsbePlace(isbe.placeId) : null;
+            if (mapToken !== personLabelToken) return;
+            if (isbe?.kind === 'place' && place?.latitude != null && place.longitude != null) {
+              // Left open at the six-window cap, as for a character above.
+              const opened = openMapWindow(place.primaryName, [{
+                name: place.primaryName,
+                latitude: place.latitude,
+                longitude: place.longitude,
+                modernName: place.modernName,
+                placeType: place.type,
+                placeId: place.placeId,
+              }]);
+              if (opened) closeRing();
+              return;
+            }
+            // Nowhere to put it on the map, so its article is the next best thing.
+            if (isbe) {
+              isbeModalStore.open({
+                kind: isbe.kind,
+                entryId: isbe.entryId,
+                placeId: isbe.placeId ?? null,
+                primaryName: isbe.primaryName,
+              });
+            }
+            closeRing();
           } catch (error) {
             console.error('Error opening map for selection:', error);
           }
         })();
-        showToast = false;
-        break;
+        // Not `break`: that closes the ring before the map has said yes.
+        return;
       }
       case "highlight": {
         if (selectedVerseNumber === null) break;

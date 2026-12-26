@@ -690,7 +690,11 @@ Ruler button in the map bar (`.measure-btn`). `startMeasure()` / `cancelMeasure(
 
 Distances go through `distance()` / `approxDistance()` in `lib/atlas/places.js`, which follow `measureUnits`. AtlasPane passes its reactive `units`, and `setDistanceUnits()` sets the default the engine uses. It is re-read on `settingsUpdated`.
 
-### 14.2 Encyclopedia link
+### 14.2 Region outlines
+
+The era layers (`region-<era>`) come from `scripts/atlas/build-atlas-pack.mjs`: OpenBible's shapes, with 22 regions taken from Interactive Bible Map (ODbL 1.0) as listed in `scripts/atlas/region-shapes.mjs`. Each outline's `places` lists the encyclopedia place ids it stands for, the same id `MapMarker.placeId` carries. `region-soft` holds regions known only as a center and a radius. `scripts/atlas/checks/regions-check.mjs` tests the built shapes against known towns.
+
+### 14.3 Encyclopedia link
 
 The ISBE modal's Map tab renders a Leaflet pin bound to a popup with the entry title (`IsbeModal.svelte`), shown only when coordinates exist. See [6.2](#62-tabs).
 

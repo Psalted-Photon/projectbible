@@ -1196,6 +1196,7 @@
         longitude: place.longitude,
         modernName: place.modernName,
         placeType: place.type,
+        placeId: place.placeId,
       },
     ]);
     // Turned down at the six-window cap. Leave the card up rather than closing

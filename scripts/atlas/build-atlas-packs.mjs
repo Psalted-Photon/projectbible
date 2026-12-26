@@ -64,6 +64,7 @@ const ATTRIBUTION = [
   'Map data from Natural Earth (public domain).',
   'Ancient world geography © Ancient World Mapping Center (Barrington Atlas), ODbL 1.0.',
   'Roman provinces © Digital Atlas of the Roman Empire (imperium.ahlfeldt.se), CC BY-SA 3.0.',
+  'New Testament regions © Interactive Bible Map (github.com/jameshuangdevelop/interactive-bible-map), ODbL 1.0.',
   'Coastlines and lakes © OpenStreetMap contributors, ODbL 1.0.',
   'Biblical places © OpenBible.info, CC BY 4.0.',
   'Modern places © GeoNames, CC BY 4.0.',

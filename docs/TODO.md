@@ -12,15 +12,14 @@ code, not seen on a device.
 |---|------|------|--------|
 | 1 | Read Aloud stops to load, and lags the screen | Medium | Not started |
 | 2 | Reading Plans 2.0 | Large | In the app 2026-12-25, waiting for the user to try it |
-| 3 | Ring's Map button opens the real map | Small | Not started |
-| 4 | Regions drawn as areas, not pins | Large | Data found, not started |
+| 3 | Ring's Map button opens the real map | Small | Built 2026-12-25, not deployed yet |
+| 4 | Regions drawn as areas, not pins | Large | Shapes done 2026-12-25 (steps 1-2 of 5), drawing next |
 | 5 | Quirinius has a bio the ring can't find | Small | Not started |
 | 6 | KJV rendering pills become links | Small to medium | Not started |
 | 7 | Mini commentary pill opens a normal window | Medium | Not started |
 | 8 | Read Aloud says references and titles properly | Medium | Not started |
 
-Items that go together: 3 before 4 (4 shows up in the map that 3 opens). 5 and 6 share
-the name lookup. 1 and 8 both touch commentary reading but not the same code.
+Items that go together: 5 and 6 share the name lookup. 1 and 8 both touch commentary reading but not the same code.
 
 ---
 
@@ -115,68 +114,61 @@ readings on their days.
 
 ## 3. Ring's Map button opens the real map
 
-**Wants:** tap Judea in Luke 2, tap Map on the ring, and the half-screen map window
-opens straight away. Today it opens the info card on its small Map tab, and the real
-map is one more tap from there.
-
-**Today:** `components/BibleReader.svelte:6820`, `case "map"`. People already go
-straight to the map window through `openMapWindow` (`lib/openMapWindow.ts`). Places
-open `isbeModalStore` with `tab: 'map'` instead, which was a deliberate choice at the
-time and is now reversed.
-
-**Change:** for a place, look up its position and call `openMapWindow`, passing the
-place's type and id so item 4 can use them. If all six windows are in use, keep the
-ring open, as the people path does.
-
-**Assumed:** the small Map tab stays in the info card for anyone already reading there.
+**Built 2026-12-25, not deployed yet.** `case "map"` in `components/BibleReader.svelte` looks the
+place up and calls `openMapWindow` with its type and `placeId`. The ring stays open if
+all six windows are in use. A place with no position opens its article instead. The
+small Map tab is still in the info card.
 
 ## 4. Regions drawn as areas, not pins
 
 **Wants:** a region (Judea) shows as a colored area with a border. A settlement
 (Nazareth) stays a pin.
 
-**Today**
-- `openMapWindow` can already carry `placeType`, but `applyTarget`
-  (`components/AtlasPane.svelte:336`) ignores it and calls `markPlace`, which always
-  drops a pin. Judea's pin sits on Jerusalem.
-- The map already ships region shapes, `public/atlas/ov-region-<era>.json`, from
-  OpenBible (CC BY 4.0). They only draw as part of the era timeline
-  (`lib/atlas/overlays.js:444`), which has a color per land already (`colourFor`).
-- The place list has 148 regions. 107 match a shape by name. 41 don't, some only over
-  spelling (Negev/Negeb, Iturea/Ituraea).
+**Decided by the user 2026-12-25**
+- The tapped region is filled with color and has a border. Its neighbors are faintly
+  outlined and named, so you can see where it sits.
+- Idumea stays inside New Testament Judea, as Josephus counts it. Ezra keeps the
+  smaller Persian Judea.
 
-**Do not use our New Testament Judea shape.** It is a rough 13-point outline that also
-covers Samaria, Nazareth and Capernaum. Checked by testing towns against it. Our
-Galilee and Samaria shapes passed the same test. The Persian-era Judea did too, but it
-is the smaller Persian province.
+**Steps**
+1. Map button goes straight to the map. Done (item 3).
+2. Better shapes, matched to places, all town-tested. Done, see below.
+3. Draw the tapped region, with the book being read picking the era. **Next.**
+4. Rough regions get a dashed border. Those with no shape get a soft glow and a name.
+5. Put the new source in the map's on-screen credits.
 
-**Border data found 2026-12-25**
+**What step 2 left in the pack**
+- Every region outline (`region-<era>` layers) has `places`: the ids of every place it
+  stands for, such as `["Judea 1"]`. `MapMarker.placeId` is the same id, so match on
+  that and never on names. Shinar and Babylonia share one outline, so the outline's own
+  `name` can differ from the word tapped.
+- 22 regions now come from Interactive Bible Map. The list, and why others were left
+  alone, is in `scripts/atlas/region-shapes.mjs`. Those outlines also carry
+  `source: 'ibm'` and `certainty` (high, medium or low).
+- A new `region-soft` layer holds 13 regions known only as a circle ("about 50 km around
+  Mount Sinai"): a point with a `radius` in metres. Nothing draws it yet.
+- 134 of the 149 regions have a shape, 98.3% of mentions. Beth-rehob and Nod have
+  neither a shape nor a circle.
+- Joshua's Goshen no longer uses Egypt's Goshen.
+- Town test: `node scripts/atlas/checks/regions-check.mjs`. 242 checks, none failed.
+- Rebuild order: `build-atlas-pack.mjs`, `build-atlas-packs.mjs`, `generate-manifest.mjs`.
 
-| Source | What it has | License |
-|---|---|---|
-| OpenBible (already in the app) | About 107 regions, many as nested "how sure" rings | CC BY 4.0 |
-| [interactive-bible-map](https://github.com/jameshuangdevelop/interactive-bible-map), `data/geo/region-outlines.geojson` | 17 New Testament regions with a source and a confidence for each. Its Judea holds Jerusalem, Bethlehem and Hebron and leaves out Samaria and Galilee | ODbL 1.0 |
-| Same project, `ancient-areas.geojson` | 28 provinces and kingdoms, including Galilee with Perea, and Philip's lands | ODbL 1.0 |
-| Digital Atlas of the Roman Empire (already in the app) | 53 named provinces, about AD 200. Too late and too broad for Luke 2 | CC BY-SA 3.0 |
-| [Cliopatria](https://github.com/Seshat-Global-History-Databank/cliopatria) | World kingdoms and empires by year. Contents not checked for Israel and Judah | CC BY 4.0 |
-
-ODbL asks for credit, and for any changed version of the data to stay under ODbL. The
-map already uses AWMC data on the same terms. No ready-made set of the twelve tribes'
-borders turned up; that needs its own search.
-
-**Decided by the user 2026-12-25:** the tapped region is filled with color and has a
-border. Its neighbors are faintly outlined and named, so you can see where it sits.
-
-**Plan:** keep OpenBible as the base, take New Testament regions (Judea first) from
-interactive-bible-map, and add a spelling table for the ones that don't match. Run the
-town test on every shape before shipping it.
-
-**Watch for**
-- "Judea" sometimes means the whole land of the Jews (Luke 1:5, 4:44, 23:5), and its
-  extent changed over time. The verse's era should pick the shape.
-- Most ancient borders are approximate. The map draws uncertain ones dashed already.
-- A region with no shape needs something other than a pin that looks exact.
+**Watch for in steps 3 to 5**
+- `setFocus(name)` in `lib/atlas/overlays.js` already fills one land and fades the rest,
+  but only with the eras on, and it goes by name. `applyTarget` in
+  `components/AtlasPane.svelte` still calls `markPlace`, which drops a pin.
+- `MAX_LANDS` draws only an era's 22 most-mentioned lands. The apostolic era has 56, so
+  a tapped region outside the 22 has to be drawn anyway.
+- Job is in no era's book list, so its regions need a fallback era.
+- An app update can arrive before the new map pack does. With the old pack there is no
+  `places` list, so fall back to a pin.
+- "Judea" sometimes means the whole land of the Jews (Luke 1:5, 4:44, 23:5).
+- Zimri's circle is 650 km wide, too vague for a glow to mean much.
+- Idumea's own shape is six rough points and reaches 1.6 km past Bethlehem.
 - Rivers, valleys, seas and islands have the same pin problem. Regions first.
+
+**Not covered:** the twelve tribes, and the kingdoms of Israel and Judah. No borders
+found, and they aren't in the place list.
 
 ## 5. Quirinius has a bio the ring can't find
 

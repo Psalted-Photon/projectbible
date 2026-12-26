@@ -36,6 +36,11 @@ export interface MapMarker {
   longitude: number;
   modernName?: string | null;
   placeType?: string | null;
+  /**
+   * The place's id in the encyclopedia ("Judea 1"). The map pack lists the same
+   * ids on each region's outline, so the two are matched without spelling.
+   */
+  placeId?: string | null;
 }
 
 /**
