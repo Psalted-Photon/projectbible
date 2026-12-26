@@ -723,9 +723,9 @@ In-text icons: setting `showArt`, default `true`. The reader keeps a scene map k
 
 Fully on-device: no account, no network, nothing leaves the phone. Two layers, and the split matters — the **engine** owns the reading, the **synthesis layer** owns the voice.
 
-Engine: `src/lib/tts/readingEngine.ts` (904), `src/lib/tts/stitchAudio.ts`, `src/lib/tts/mediaSession.ts`, `src/lib/tts/sleepTimer.ts`.
+Engine: `src/lib/tts/readingEngine.ts`, `src/lib/tts/forecast.ts`, `src/lib/tts/stitchAudio.ts`, `src/lib/tts/mediaSession.ts`, `src/lib/tts/sleepTimer.ts`.
 Synthesis: `src/lib/tts/piperEngine.ts`, `src/lib/tts/ttsWorker.ts`, `src/lib/tts/voices.ts`, `src/lib/tts/vendor/piper-phonemize.js` (vendored), `src/adapters/tts.ts`.
-Presentation: `src/components/TtsPlayer.svelte`, `src/lib/ttsGlow.ts`.
+Presentation: `src/components/TtsPlayer.svelte`, `src/components/ReadAloudLoading.svelte`, `src/lib/ttsGlow.ts`.
 
 ### 16.1 The reading engine
 
@@ -733,19 +733,27 @@ Presentation: `src/components/TtsPlayer.svelte`, `src/lib/ttsGlow.ts`.
 
 **Playback is continuous.** Verses are generated one at a time as before, then stitched — with their pauses as real silence — into segments of roughly ninety seconds, and the player is handed those. The reason is not smoothness but throttling: audio is played by the browser's media engine, but *JavaScript* is what gets throttled once the screen goes off. Handing over one verse at a time meant JS had to wake every few seconds, and every new `src` unloaded the current media and rebuilt the phone's media session from scratch. Segments cut those wakeups by roughly twenty times and let the media session live for minutes instead of seconds.
 
-Segment length ramps up — the first segment is a single verse, so the delay between pressing play and hearing the first word is unchanged.
+**It waits before it starts, so it doesn't stop once it has.** `bank()` makes audio with nothing playing until `makingLeft()` says 0. That runs `makingBeforeStart()` (`forecast.ts`) over every line still in the queue, using the speed this phone makes audio at (`speedOf`, measured per voice and kept between readings), the playback speed, and 20% spare. Where the voice is faster than playback this comes to enough to cover making the next line; where it is slower, to the share of the reading it would fall behind by. There is no time limit, except for an alarm (`{ alarm: true }`), which speaks within `ALARM_MAX_WAIT_MS`. The first line of each run isn't timed, because it includes loading the voice.
+
+- Banking happens at the start, after a jump to a verse not made yet, and if playback ever runs dry.
+- A voice that can't keep up is given its wait between chapters: segments end with their chapter, and `playSegment` banks before starting the next.
+- Raising the speed mid-reading works it out again (`recheckAfterSpeedUp`) and holds only if what is banked falls short.
+- Changing the voice while it loads starts loading again from the same line in the new voice (`reloadInVoice`). Changing it once it is speaking stops the reading, as before.
+
+`readingPrep` carries the wait to `ReadAloudLoading.svelte`: percent, time left when it is over 15 seconds, and with a natural voice a "Switch to lighter voice" button. The button calls `openVoiceSettings()` (`paneStore.ts`), which raises Settings over whatever is open (`onTop`) and scrolls to the voice (`settingsSpot`).
+
+**The screen comes first once there is audio in hand.** Natural voices run on the graphics chip the screen is drawn with. With `BUFFER_FLOOR_SECONDS` (20) banked and nothing falling short, the engine rests between lines (`pace`) and holds the next one while the screen is being touched or scrolled (`yieldToTouch`). Plain text is cut into shorter pieces (`JOIN_CHARS`), since a piece can't be interrupted once the voice has it.
 
 | Dial | Value | Why |
 |---|---|---|
-| `SEGMENT_SECONDS` | 90 | Target stitched-segment length; long, so JS rarely has to wake |
-| `HEAD_START_SECONDS` | 20 | Audio banked before the first word |
-| `HEAD_START_MAX_WAIT_MS` | 6000 | Ceiling on that wait, whichever comes first |
-| `BUFFER_AHEAD_SECONDS` | 150 | Cushion kept ahead of the play position |
-| `BUFFER_MAX_BYTES` | 24 MB | Hard cap on banked audio |
+| `SEGMENT_SECONDS_VISIBLE` / `_HIDDEN` | 30 / 90 | Target stitched-segment length; longer with the screen off, so JS rarely has to wake |
+| `HEAD_START_SECONDS` | 20 | Least banked before the first word with a natural voice |
+| `ALARM_MAX_WAIT_MS` | 6000 | Longest an alarm waits for its first word |
+| `MAKING_MARGIN` | 1.2 | Every line is assumed to take this much longer than measured |
+| `BUFFER_AHEAD_VISIBLE` / `_HIDDEN` | 45 / 150 | Cushion kept ahead of the play position |
+| `BUFFER_MAX_BYTES` / `BANK_MAX_BYTES` | 24 / 120 MB | Cap on banked audio; the second only where a slow voice needs it |
 | `GAP_BEFORE` / `GAP_MID` / `GAP_AFTER` | 3 / 1 / 2 s | Silence around a spoken chapter announcement |
 | `DEFAULT_SECONDS_PER_CHAR` | 0.067 | Fallback pace before any real audio has been measured |
-
-The head start exists because starting the instant one verse exists means the generator begins the session already behind playback and never catches up within the first chapter — which is what produced a long silence before chapter two. A head start costs a second or two once; the cushion then grows on its own, because generating runs faster than speaking.
 
 **State:** `ReadingState` is `'idle' | 'starting' | 'playing' | 'paused' | 'voice-needed' | 'downloading' | 'error'`. Stores: `readingState`, `readingError`, `readingPosition`, `readingVerseList`, `currentVerseWindow`, `verseCounter`, `chapterProgress`, plus derived `isReadingActive` and `isPreparing`.
 

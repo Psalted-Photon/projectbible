@@ -150,6 +150,11 @@ export function getVoiceInfo(id: string): TtsVoiceInfo | undefined {
   return getAllVoices().find((v) => v.id === id);
 }
 
+/** A natural voice: it runs on the graphics chip, which the screen is drawn with too. */
+export function voiceUsesGraphicsChip(id: string): boolean {
+  return engineOf(id) === 'kokoro';
+}
+
 /** True when a voice has a remote source (built-in or hosted) it can (re)download from. */
 export function voiceIsDownloadable(info: TtsVoiceInfo): boolean {
   return resolveVoiceSource(info) !== null;

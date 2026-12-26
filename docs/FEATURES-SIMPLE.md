@@ -160,6 +160,7 @@
 - Controls in the toolbar wherever you are
 - Pull the player out of the toolbar by its tab into a floating player; carry it back to dock it
 - App icon spins while generating
+- Loads enough to read without stopping, with progress and a way to a lighter voice
 - Lock-screen controls with verse counter
 - Sleep timer — by minutes or end of chapter, fades out, never navigates
 - Highlight the verse being read

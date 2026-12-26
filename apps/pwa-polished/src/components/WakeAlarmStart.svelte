@@ -126,7 +126,7 @@
     // The plan's whole day, ticked off as it's heard. It goes to the engine
     // inside the tap, the same as below.
     if (passage.playlist) {
-      playPlanPlaylist(passage.playlist);
+      playPlanPlaylist(passage.playlist, { alarm: true });
       close();
       return;
     }
@@ -137,7 +137,7 @@
     // Straight to the engine — it owns the position and does not care whether
     // the chapter is on screen. Called synchronously inside the tap so the
     // audio element is unlocked for every later chapter handoff.
-    void startReading($navigationStore.translation, passage.book, passage.chapter);
+    void startReading($navigationStore.translation, passage.book, passage.chapter, null, { alarm: true });
 
     close();
   }

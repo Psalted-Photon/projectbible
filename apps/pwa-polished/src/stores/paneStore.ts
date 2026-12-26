@@ -10,7 +10,12 @@ export interface PaneState {
   height?: number; // percentage for bottom
   zIndex: number;
   isOpen: boolean;
+  /** Opened over everything, from a card that can sit on top of any view. */
+  onTop?: boolean;
 }
+
+/** A spot in Settings to open at. SettingsPane goes there and clears it. */
+export const settingsSpot = writable<'voice' | null>(null);
 
 function createPaneStore() {
   const { subscribe, update } = writable<PaneState[]>([]);
@@ -18,12 +23,14 @@ function createPaneStore() {
   return {
     subscribe,
     
-    openPane: (type: PaneType, position: 'left' | 'right' | 'bottom') => {
+    openPane: (type: PaneType, position: 'left' | 'right' | 'bottom', raise = false) => {
       update(panes => {
+        // One opened from a raised pane (Manage Packs, from Settings) goes up with it.
+        const onTop = raise || panes.some(p => p.isOpen && p.onTop);
         const existingPane = panes.find(p => p.type === type);
         if (existingPane) {
           return panes.map(p =>
-            p.id === existingPane.id ? { ...p, isOpen: true } : p
+            p.id === existingPane.id ? { ...p, isOpen: true, onTop } : p
           );
         }
         
@@ -35,7 +42,8 @@ function createPaneStore() {
           width: position === 'left' || position === 'right' ? (isMobilePhone ? 75 : 40) : undefined,
           height: position === 'bottom' ? 50 : undefined,
           zIndex: Math.max(0, ...panes.map(p => p.zIndex)) + 1,
-          isOpen: true
+          isOpen: true,
+          onTop
         };
         
         return [...panes, newPane];
@@ -67,6 +75,12 @@ function createPaneStore() {
 }
 
 export const paneStore = createPaneStore();
+
+/** Settings, in front of whatever is open, at the Read Aloud voice. */
+export function openVoiceSettings(): void {
+  settingsSpot.set('voice');
+  paneStore.openPane('settings', 'right', true);
+}
 
 // Signals which edge's pane or window is in "pending close" state during a
 // drag-to-dismiss gesture. Panes never use top; docked windows can.

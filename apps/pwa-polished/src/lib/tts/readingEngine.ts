@@ -17,8 +17,9 @@
  * Segments cut those wakeups by roughly twenty times, and let the media session
  * live for minutes instead of seconds.
  *
- * Segment length ramps up — the first is a single verse, so the time between
- * pressing play and hearing the first word is unchanged.
+ * **It waits before it starts, so it doesn't stop once it has.** The first word
+ * is held until the audio banked is enough for the rest to be made in time, at
+ * the speed this phone makes it and the speed it is played (forecast.ts).
  *
  * **Generating is governed.** Kokoro runs on the graphics chip, which is the same
  * chip the browser draws with, so generating flat out until the buffer was full
@@ -42,6 +43,7 @@ import {
   isVoiceInstalled,
   greekSpeechRoute,
   getVoiceInfo,
+  voiceUsesGraphicsChip,
   kokoroBackend,
 } from '../../adapters/tts';
 import { getMorphologyForChapter } from '../../adapters/db';
@@ -56,6 +58,7 @@ import { showNotice } from '../../stores/noticeStore';
 import { stopAtChapterEnd, sleepStopNonce, cancelSleepTimer } from './sleepTimer';
 import { readWav, silencePcm, joinPcm, pcmSeconds } from './stitchAudio';
 import { readSavedOpening, writeSavedOpening, type SavedOpening } from './savedOpening';
+import { makingBeforeStart, MAKING_MARGIN, type PieceAhead } from './forecast';
 
 // ── tuning dials ────────────────────────────────────────────────────────────
 
@@ -81,22 +84,30 @@ const SEGMENT_SECONDS_VISIBLE = 30;
 const SEGMENT_SECONDS_HIDDEN = 90;
 
 /**
- * Audio banked before the first word, and the longest we will make the user wait
- * for it — whichever comes first.
+ * The least audio banked before the first word with a natural voice.
  *
- * Starting the instant one verse exists means the generator begins the session
- * already behind playback and never catches up within the first chapter, which
- * is what produced a long silence before chapter two. A head start costs a
- * second or two once; the cushion then grows on its own, because generating runs
- * faster than speaking.
+ * How long to wait is worked out from this phone's own speed (makingLeft). This
+ * is on top of it, for the screen: those voices share the graphics chip with
+ * it, and starting on less means the first half minute of reading is spent
+ * catching up flat out, which is when scrolling and windows stuttered.
  */
 const HEAD_START_SECONDS = 20;
-const HEAD_START_MAX_WAIT_MS = 6000;
+
+/**
+ * The longest an alarm waits for its first word. Everything else waits as long
+ * as it takes; an alarm has to speak.
+ */
+const ALARM_MAX_WAIT_MS = 6000;
 
 /** Audio kept ahead of the play position. See the note on segment length above. */
 const BUFFER_AHEAD_VISIBLE = 45;
 const BUFFER_AHEAD_HIDDEN = 150;
 const BUFFER_MAX_BYTES = 24 * 1024 * 1024;
+/**
+ * The same limit where the voice is slower than playback and a long reading
+ * needs a deep bank to get through without stopping. About 40 minutes.
+ */
+const BANK_MAX_BYTES = 120 * 1024 * 1024;
 
 /**
  * Below this much banked audio the governor stops holding back and generates at
@@ -143,10 +154,23 @@ const PARAGRAPH_GAP = 0.7;
 
 /**
  * Longest piece of plain text handed to the voice in one go. Piper does not
- * break long input up on its own, and a short first piece is what keeps the
- * wait before the first word as short as it is for a verse.
+ * break long input up on its own.
+ *
+ * Sentences are joined only up to JOIN_CHARS. A piece can't be interrupted once
+ * the voice has it, so a long one holds the graphics chip, and the screen with
+ * it, for its whole length. One long sentence still goes in whole, since cutting
+ * it changes how it is said.
  */
 const MAX_CHUNK_CHARS = 300;
+const JOIN_CHARS = 180;
+
+/**
+ * The first few pieces are shorter still: about a sentence each, so the voice's
+ * speed is known sooner and the progress shown while loading moves.
+ */
+const OPENING_PIECES = 4;
+const OPENING_JOIN = 60;
+const OPENING_CHARS = 200;
 
 /** Fallback pace before any real audio has been measured (seconds per character). */
 const DEFAULT_SECONDS_PER_CHAR = 0.067;
@@ -339,6 +363,19 @@ export const isBibleReadingActive = derived(
  */
 const waitingForAudio = writable(false);
 
+/** The wait for enough audio to start on, for the loading card. */
+export interface ReadingPrep {
+  /** When the part that can be timed began. Null while the voice loads. */
+  from: number | null;
+  /** When it should be ready, by the voice's measured speed. */
+  until: number | null;
+  /** A lighter voice would help: the one in use is a natural one. */
+  lighterVoice: boolean;
+}
+
+/** Null whenever nothing is being waited for. */
+export const readingPrep = writable<ReadingPrep | null>(null);
+
 export const isPreparing = derived(
   [readingState, waitingForAudio],
   ([$state, $waiting]) => $state === 'starting' || $waiting
@@ -382,6 +419,8 @@ let paragraphCount = 0;
 let currentUrl: string | null = null;
 /** Element events are ours, not the user's, while a segment is being swapped. */
 let swapping = false;
+/** The segment the audio element holds, so its clock is only read against that one. */
+let loadedSegment: Segment | null = null;
 
 /** Measured pace, for the chapter-length estimate. */
 let measuredChars = 0;
@@ -440,26 +479,148 @@ function bufferAheadTarget(): number {
 }
 
 /**
- * Head start runs flat out. The user is watching a spinner with no audio yet, so
- * there is nothing to protect and every millisecond is felt.
+ * The generation banking audio with nothing playing, or -1. Banking runs flat
+ * out: there is no audio to protect, and every moment of it is waited through.
+ * Held as a generation so a newer start is never cleared by an older one ending.
  */
-let priming = false;
+let primingGen = -1;
+const priming = () => primingGen === generation;
+
+/** Playback held to bank more after the speed was raised. Same idea. */
+let holdGen = -1;
+const holding = () => holdGen === generation;
+
+function endPrep(): void {
+  primingGen = -1;
+  readingPrep.set(null);
+  waitingForAudio.set(false);
+}
 
 /**
- * Seconds of audio produced per second spent generating, smoothed.
+ * How fast each voice makes audio on this phone: recent audio over the work it
+ * took, older pieces counting for less.
  *
  * Never assumed. 1.65x is a cold-device figure; ten minutes of sustained load
- * makes a phone throttle hard, and Piper on this same path is several times
- * faster than Kokoro. Anything calibrated to a constant would misjudge exactly
- * when it matters most.
+ * makes a phone throttle hard, and Piper is several times faster than Kokoro.
+ * Kept from one reading to the next, so the second start knows straight away.
  */
-let observedRate = 0;
-const RATE_SMOOTHING = 0.25;
+const speeds = new Map<string, { audio: number; ms: number }>();
+const SPEED_KEEP = 0.8;
+/** Less than this is mostly the fixed cost of each piece, not the voice's speed. */
+const SPEED_MIN_AUDIO = 4;
+/** Voices heard in this run. The first piece of each also loads the voice, so it isn't timed. */
+const heardVoices = new Set<string>();
 
-function recordRate(audioSeconds: number, workMs: number): void {
+function recordSpeed(voice: string, audioSeconds: number, workMs: number): void {
   if (audioSeconds <= 0 || workMs <= 0) return;
-  const rate = audioSeconds / (workMs / 1000);
-  observedRate = observedRate === 0 ? rate : observedRate + (rate - observedRate) * RATE_SMOOTHING;
+  if (!heardVoices.has(voice)) {
+    heardVoices.add(voice);
+    return;
+  }
+  const past = speeds.get(voice) ?? { audio: 0, ms: 0 };
+  speeds.set(voice, {
+    audio: past.audio * SPEED_KEEP + audioSeconds,
+    ms: past.ms * SPEED_KEEP + workMs,
+  });
+}
+
+/** Seconds of audio per second of work, or null before enough has been measured. */
+function speedOf(voice: string): number | null {
+  const known = speeds.get(voice);
+  return known && known.audio >= SPEED_MIN_AUDIO ? known.audio / (known.ms / 1000) : null;
+}
+
+/**
+ * The speed to expect for a line. A voice not measured yet (the one English
+ * announcement in a Greek chapter) goes by the slowest one this run has.
+ */
+function speedFor(u: Utterance): number | null {
+  const own = speedOf(u.voiceId ?? voiceId);
+  if (own !== null) return own;
+  let slowest: number | null = null;
+  for (const voice of heardVoices) {
+    const speed = speedOf(voice);
+    if (speed !== null && (slowest === null || speed < slowest)) slowest = speed;
+  }
+  return slowest;
+}
+
+/** The session's voice makes audio slower than it is played, or only just keeps up. */
+function barelyKeepsUp(): boolean {
+  const speed = speedOf(voiceId);
+  return speed !== null && speed < rate * MAKING_MARGIN;
+}
+
+/** Audio made and not yet played, counting what is left of the segment playing. */
+function readySeconds(): number {
+  const current = segments[segmentIndex];
+  if (!current) return 0;
+  const played = current === loadedSegment ? getSharedTtsAudio().currentTime : 0;
+  return Math.max(0, current.seconds - played) + bufferedSecondsAhead();
+}
+
+/** Whether reading carries on past the end of the queue. */
+function moreToCome(): boolean {
+  if (textMode || get(stopAtChapterEnd)) return false;
+  if (playlist) return playlist.length > 0;
+  return get(continuousPlay) && !!nextChapterOf(tailBook, tailChapter);
+}
+
+/**
+ * Seconds of making still needed before playback can run to the end of what is
+ * queued without stopping. 0 is safe; null is not known yet, because the voice
+ * hasn't been timed.
+ *
+ * `extra` is audio in the segment being built, `at` the next line to make.
+ */
+function makingLeft(extra = 0, at = renderCursor, minSeconds = 0): number | null {
+  const ready = readySeconds() + extra;
+  const pieces: PieceAhead[] = [];
+  let total = ready;
+  let work = 0;
+  let speed: number | null = null;
+  for (let i = at; i < queue.length; i++) {
+    const u = queue[i];
+    const seconds = u.seconds ?? u.text.length * secondsPerChar();
+    if (u.pcm) {
+      pieces.push({ gap: u.gapBefore, seconds, speed: Infinity });
+    } else {
+      speed = speedFor(u);
+      if (speed === null) return null;
+      pieces.push({ gap: u.gapBefore, seconds, speed });
+      work += seconds / speed;
+    }
+    total += u.gapBefore + seconds;
+  }
+  const left = makingBeforeStart(ready, pieces, rate, minSeconds);
+  if (total >= minSeconds || !moreToCome()) return left;
+  // The queue ends before the least there should be, and the next chapter
+  // isn't in it yet.
+  return Math.max(left, work + (minSeconds - total) / (speed ?? speedOf(voiceId) ?? 1));
+}
+
+/** True when playback would run dry at this rate, so nothing may hold the voice back. */
+const fallingShort = () => (makingLeft() ?? 0) > 0;
+
+/** When the screen was last touched or scrolled. */
+let lastTouched = 0;
+const TOUCH_QUIET_MS = 400;
+
+/**
+ * Hold the next piece while the screen is being used, so scrolling and windows
+ * get the chip to themselves. Only with plenty banked: running dry is worse.
+ */
+async function yieldToTouch(gen: number): Promise<void> {
+  while (
+    gen === generation &&
+    !priming() &&
+    !pageIsHidden() &&
+    Date.now() - lastTouched < TOUCH_QUIET_MS &&
+    readySeconds() >= BUFFER_FLOOR_SECONDS &&
+    !fallingShort()
+  ) {
+    await sleep(100);
+  }
 }
 
 /**
@@ -470,7 +631,7 @@ function recordRate(audioSeconds: number, workMs: number): void {
  * verse takes longer, the rest shrinks on its own and eventually disappears.
  */
 async function pace(audioSeconds: number, workMs: number): Promise<void> {
-  if (priming || audioSeconds <= 0) return;
+  if (priming() || audioSeconds <= 0) return;
 
   // The governor exists to protect the screen. With the screen off there is
   // nothing to protect, and holding back would be actively worse: JavaScript can
@@ -478,9 +639,9 @@ async function pace(audioSeconds: number, workMs: number): Promise<void> {
   // should be used in full rather than slept through.
   if (pageIsHidden()) return;
 
-  const ahead = bufferedSecondsAhead();
+  const ahead = readySeconds();
   // The floor. Never hold back when there is little left to play.
-  if (ahead < BUFFER_FLOOR_SECONDS) return;
+  if (ahead < BUFFER_FLOOR_SECONDS || fallingShort()) return;
 
   const margin = ahead < bufferAheadTarget() * 0.5 ? CATCH_UP_MARGIN : CRUISE_MARGIN;
   // `rate` is the playback speed, so this is how fast audio is being consumed.
@@ -660,14 +821,14 @@ async function loadGreekVerses(
 // ── plain text ──────────────────────────────────────────────────────────────
 
 /**
- * Cut a paragraph into pieces of at most MAX_CHUNK_CHARS, breaking at sentence
- * ends. A single sentence longer than that is broken at a comma or semicolon,
- * and failing that at a space.
+ * Cut a paragraph into pieces, breaking at sentence ends. Sentences are joined
+ * while they come to at most `join`; one longer than `max` is broken at a comma
+ * or semicolon, and failing that at a space.
  */
-export function splitForSpeech(text: string): string[] {
+function splitForSpeech(text: string, join = JOIN_CHARS, max = MAX_CHUNK_CHARS): string[] {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) return [];
-  if (clean.length <= MAX_CHUNK_CHARS) return [clean];
+  if (clean.length <= join) return [clean];
 
   // Split only at a space after a stop, so "3.16" and "e.g." stay whole and
   // nothing between the pieces is lost.
@@ -675,8 +836,8 @@ export function splitForSpeech(text: string): string[] {
   const pieces: string[] = [];
   let current = '';
   for (const raw of sentences) {
-    for (const sentence of breakLong(raw.trim())) {
-      if (current && current.length + 1 + sentence.length > MAX_CHUNK_CHARS) {
+    for (const sentence of breakLong(raw.trim(), max)) {
+      if (current && current.length + 1 + sentence.length > join) {
         pieces.push(current);
         current = sentence;
       } else {
@@ -689,14 +850,14 @@ export function splitForSpeech(text: string): string[] {
 }
 
 /** One over-long sentence as pieces that each fit. */
-function breakLong(sentence: string): string[] {
+function breakLong(sentence: string, max: number): string[] {
   const out: string[] = [];
   let rest = sentence;
-  while (rest.length > MAX_CHUNK_CHARS) {
-    const window = rest.slice(0, MAX_CHUNK_CHARS);
+  while (rest.length > max) {
+    const window = rest.slice(0, max);
     let cut = Math.max(window.lastIndexOf('; '), window.lastIndexOf(', '));
-    if (cut < MAX_CHUNK_CHARS / 3) cut = window.lastIndexOf(' ');
-    if (cut <= 0) cut = MAX_CHUNK_CHARS - 1;
+    if (cut < max / 3) cut = window.lastIndexOf(' ');
+    if (cut <= 0) cut = max - 1;
     out.push(rest.slice(0, cut + 1).trim());
     rest = rest.slice(cut + 1).trim();
   }
@@ -711,7 +872,14 @@ function breakLong(sentence: string): string[] {
 function textUtterances(passage: TextPassage, passageIndex: number, lead: number): Utterance[] {
   const out: Utterance[] = [];
   for (const paragraph of passage.paragraphs) {
-    const pieces = splitForSpeech(paragraph);
+    const short = OPENING_PIECES - out.length;
+    let pieces: string[];
+    if (short > 0) {
+      const opening = splitForSpeech(paragraph, OPENING_JOIN, OPENING_CHARS);
+      pieces = [...opening.slice(0, short), ...splitForSpeech(opening.slice(short).join(' '))];
+    } else {
+      pieces = splitForSpeech(paragraph);
+    }
     if (pieces.length === 0) continue;
     const number = paragraphCount++;
     pieces.forEach((text, i) => {
@@ -866,21 +1034,16 @@ async function renderUtterance(u: Utterance, gen: number): Promise<boolean> {
 }
 
 /**
- * How much more the head start wants before the first word, and when its wait
- * runs out. Without it a build during the head start ran to a full segment
- * (30 seconds of audio, ~20 seconds of waiting) no matter what the 6-second
- * limit said: the third build was no longer "starving", so nothing cut it short.
+ * Whether what is banked will do to start on, asked after every piece while
+ * nothing is playing: the audio in the segment being built, and the next line.
  */
-interface BuildLimit {
-  seconds: number;
-  deadline: number;
-}
+type Enough = (extra: number, at: number) => boolean;
 
 /**
  * Build one segment: render utterances and join them, with their pauses as real
  * silence, until the target length is reached.
  */
-async function buildSegment(gen: number, limit?: BuildLimit): Promise<boolean> {
+async function buildSegment(gen: number, enough?: Enough): Promise<boolean> {
   const pieces: Uint8Array[] = [];
   const marks: Mark[] = [];
   /** Chapters this segment reached into, so their offsets are redone once each. */
@@ -891,6 +1054,9 @@ async function buildSegment(gen: number, limit?: BuildLimit): Promise<boolean> {
   // 16 kHz where Greek is 22.05 kHz), so the segment ends at the change instead
   // of splicing mismatched samples into noise.
   let segmentRate = 0;
+  // Moved on in `renderCursor` only once the segment is in: a seek abandons a
+  // build partway, and the lines in it would never be read.
+  let at = renderCursor;
 
   // Long segments are the goal, but never at the cost of a silence. If the
   // player has nothing queued behind what it is playing, hand over whatever is
@@ -900,7 +1066,7 @@ async function buildSegment(gen: number, limit?: BuildLimit): Promise<boolean> {
   const starving = () => segments.length - segmentIndex <= 1;
 
   while (gen === generation) {
-    if (renderCursor >= queue.length) {
+    if (at >= queue.length) {
       // Out of planned text. Continue into the next chapter, if we are going to.
       // A playlist carries its own idea of what comes next, so it does not ask
       // the continuous-play setting — the list itself is what ends the run.
@@ -911,12 +1077,22 @@ async function buildSegment(gen: number, limit?: BuildLimit): Promise<boolean> {
       continue;
     }
 
-    const u = queue[renderCursor];
+    const u = queue[at];
+    // Where the voice can't keep up, a segment ends with its chapter, so the
+    // wait for the next one falls between them (see playSegment).
+    if (
+      marks.length > 0 &&
+      u.passageIndex !== marks[marks.length - 1].utterance.passageIndex &&
+      barelyKeepsUp()
+    ) break;
+
     if (!u.pcm) {
+      if (!enough) await yieldToTouch(gen);
+      if (gen !== generation) return false;
       const startedAt = Date.now();
       if (!(await renderUtterance(u, gen))) return false;
       const workMs = Date.now() - startedAt;
-      recordRate(u.seconds ?? 0, workMs);
+      recordSpeed(u.voiceId ?? voiceId, u.seconds ?? 0, workMs);
       // Rest before the next one, so the graphics chip is handed back to the
       // screen between pieces instead of being held for a solid minute.
       await pace(u.seconds ?? 0, workMs);
@@ -942,15 +1118,18 @@ async function buildSegment(gen: number, limit?: BuildLimit): Promise<boolean> {
       pieces.push(u.pcm);
       seconds += u.seconds ?? 0;
     }
-    renderCursor++;
+    at++;
     touched.add(u.passageIndex);
 
     if (seconds >= segmentSeconds()) break;
-    // The head start has what it needs, or has waited as long as it may.
-    if (limit && (seconds >= limit.seconds || Date.now() >= limit.deadline)) break;
-    // Playing the last thing we have: get this out now rather than making it
-    // wait for ninety seconds of audio to finish generating.
-    if (starving() && seconds > 0) break;
+    if (enough) {
+      // Nothing is playing, so the only question is whether to start.
+      if (enough(seconds, at)) break;
+      continue;
+    }
+    // Playing the last thing we have, or playback is waiting on a bank: get
+    // this out now rather than making it wait for the full length.
+    if ((starving() || priming()) && seconds > 0) break;
   }
 
   // Once per chapter touched, not once per verse. This walks the whole queue,
@@ -959,8 +1138,9 @@ async function buildSegment(gen: number, limit?: BuildLimit): Promise<boolean> {
   // Nothing reads an offset mid-build, so the end is soon enough.
   for (const index of touched) recomputeChapterOffsets(index);
 
-  if (marks.length === 0) return false;
+  if (marks.length === 0 || gen !== generation) return false;
 
+  renderCursor = at;
   segments = [
     ...segments,
     { blob: joinPcm(pieces, segmentRate), seconds: pcmSeconds(pieces, segmentRate), bytes: pieces.reduce((n, p) => n + p.byteLength, 0), marks },
@@ -1031,8 +1211,14 @@ async function describeSpeechBackend(): Promise<string> {
 
 async function fillLoop(gen: number): Promise<void> {
   while (gen === generation) {
-    if (bufferedSecondsAhead() >= bufferAheadTarget()) break;
-    if (bufferedBytes() >= BUFFER_MAX_BYTES) break;
+    // Playback is waiting on a bank of its own, queued behind this.
+    if (priming()) break;
+    // A voice that can't keep up works ahead as far as it can, and never stops
+    // while the reading would run dry.
+    const short = fallingShort();
+    const target = barelyKeepsUp() ? BUFFER_AHEAD_HIDDEN : bufferAheadTarget();
+    if (!short && bufferedSecondsAhead() >= target) break;
+    if (bufferedBytes() >= (short ? BANK_MAX_BYTES : BUFFER_MAX_BYTES)) break;
     if (!(await buildSegment(gen))) break;
   }
 }
@@ -1043,40 +1229,53 @@ function kickFiller(): void {
 }
 
 /** Build exactly one segment, waiting for any build already running. */
-function buildOne(gen: number, limit?: BuildLimit): Promise<boolean> {
-  return serialize(() => (gen === generation ? buildSegment(gen, limit) : Promise.resolve(false)));
+function buildOne(gen: number, enough: Enough): Promise<boolean> {
+  return serialize(() => (gen === generation ? buildSegment(gen, enough) : Promise.resolve(false)));
+}
+
+/** The least to bank before starting, on top of what the forecast asks for. */
+function leastBank(): number {
+  return voiceUsesGraphicsChip(voiceId) ? HEAD_START_SECONDS : 0;
 }
 
 /**
- * Bank a cushion before the first word.
+ * Bank audio with nothing playing, until the reading can start and not stop.
  *
- * Starting the moment one verse exists leaves the generator permanently behind
- * for the whole first chapter, which is what caused a long silence before
- * chapter two. Waiting briefly here costs a second or two once; because
- * generating is faster than speaking, the cushion then grows by itself.
- *
- * Capped in real time so a slow phone starts reading rather than appearing to
- * hang — whichever of the two limits arrives first.
+ * It waits as long as that takes. On most phones it is several seconds; where
+ * the voice is slower than playback it can be minutes, so the wait is timed for
+ * the loading card, which also offers the way to a lighter voice.
  */
-async function buildHeadStart(gen: number): Promise<void> {
+async function bank(gen: number, minSeconds = 0, maxWaitMs = Infinity): Promise<void> {
   const started = Date.now();
+  let from: number | null = null;
 
-  // Exempt from the governor: no audio exists yet, so there is nothing to
-  // protect, and every millisecond here is one the user spends watching a
-  // spinner. Cleared in a finally so an error cannot leave it stuck on.
-  priming = true;
+  primingGen = gen;
+  waitingForAudio.set(true);
+  const lighterVoice =
+    voiceUsesGraphicsChip(voiceId) && queue.slice(renderCursor).some((u) => !u.voiceId);
+  // Not at the end of the text, where there may be nothing more to wait for.
+  if (renderCursor < queue.length) readingPrep.set({ from, until: null, lighterVoice });
+
+  const enough: Enough = (extra, at) => {
+    const left = makingLeft(extra, at, minSeconds);
+    const now = Date.now();
+    if (left !== null && (at < queue.length || extra > 0)) {
+      from ??= now;
+      if (priming()) readingPrep.set({ from, until: now + left * 1000, lighterVoice });
+    }
+    return left === 0 || now - started >= maxWaitMs || bufferedBytes() >= BANK_MAX_BYTES;
+  };
+
   try {
     while (gen === generation) {
-      let ready = 0;
-      for (const segment of segments) ready += segment.seconds;
-      if (ready >= HEAD_START_SECONDS) break;
-      if (Date.now() - started >= HEAD_START_MAX_WAIT_MS) break;
-      // Build one at a time so the wall-clock cap is checked between them, and a
-      // build that yields nothing ends the wait instead of spinning.
-      if (!(await buildOne(gen, { seconds: HEAD_START_SECONDS - ready, deadline: started + HEAD_START_MAX_WAIT_MS }))) break;
+      const start = enough(0, renderCursor);
+      if (start && readySeconds() > 0) break;
+      // A build that yields nothing is the end of the text.
+      if (!(await buildOne(gen, enough))) break;
     }
   } finally {
-    priming = false;
+    // Unless a newer start is already waiting on a bank of its own.
+    if (primingGen === gen) endPrep();
   }
 
   // Whatever else happens, keep banking in the background.
@@ -1094,49 +1293,48 @@ function releaseUrl(): void {
 
 async function playSegment(gen: number, seekSeconds = 0): Promise<void> {
   if (gen !== generation) return;
+  const wasPaused = get(readingState) === 'paused';
 
   if (segmentIndex >= segments.length) {
-    // Nothing ready. Ask for one segment and wait for the answer, rather than
-    // watching a flag — a stale build clearing that flag is what used to make a
-    // jump look like a stop. Keep asking while segments keep arriving; give up
-    // only when a build genuinely produces nothing, which means there is nothing
-    // left to read (end of a chapter with auto-advance off, say).
-    waitingForAudio.set(true);
-    // Running dry with a measured rate below playback means the phone genuinely
-    // cannot generate this fast — usually 1.5x on a warm device, where there is
-    // no throttling headroom left at all. Worth saying out loud rather than
-    // looking like an unexplained stall.
-    if (observedRate > 0 && observedRate < rate) {
+    // Nothing ready: a jump to somewhere not made yet, the end of the text, or
+    // the voice fell behind. Bank enough to go on without stopping again,
+    // rather than playing each piece as it lands with a silence after it.
+    const ranDry = segments.length > 0;
+    const speed = speedOf(voiceId);
+    if (ranDry && speed !== null && speed < rate) {
       // Name the chip. "Behind" on the processor means the fast path was never
       // taken and the fix is elsewhere; "behind" on the graphics chip means it
       // is genuinely this slow here. Without the distinction the two look the
       // same, which is exactly how a silent fallback stayed invisible.
+      const playing = rate;
       void describeSpeechBackend().then((where) => {
         console.warn(
-          `🔊 Read Aloud is behind: generating ${observedRate.toFixed(2)}x` +
-            `${where} against ${rate.toFixed(2)}x playback`
+          `🔊 Read Aloud is behind: generating ${speed.toFixed(2)}x` +
+            `${where} against ${playing.toFixed(2)}x playback`
         );
       });
     }
-    try {
-      while (gen === generation && segmentIndex >= segments.length) {
-        if (!(await buildOne(gen))) break;
-      }
-    } finally {
-      // Cleared however this ends, so nothing is ever left spinning.
-      waitingForAudio.set(false);
-    }
+    // After a jump the old place is still talking.
+    swapping = true;
+    getSharedTtsAudio().pause();
+    await bank(gen, ranDry ? leastBank() : 0);
     if (gen !== generation) return;
     if (segmentIndex >= segments.length) {
       finish();
       return;
     }
+  } else if (seekSeconds === 0 && startsNewPassage() && fallingShort()) {
+    // A voice that can't keep up needs a wait somewhere. Between chapters is
+    // the place for it, not partway through one.
+    await bank(gen);
+    if (gen !== generation) return;
   }
 
   const segment = segments[segmentIndex];
   const audio = getSharedTtsAudio();
 
   swapping = true;
+  loadedSegment = segment;
   releaseUrl();
   currentUrl = URL.createObjectURL(segment.blob);
   audio.src = currentUrl;
@@ -1158,6 +1356,12 @@ async function playSegment(gen: number, seekSeconds = 0): Promise<void> {
 
   try {
     if (seekSeconds > 0) audio.currentTime = seekSeconds;
+    // Paused while this was being made: it waits for the play button.
+    if (!wasPaused && get(readingState) === 'paused') {
+      swapping = false;
+      updatePositionFromClock();
+      return;
+    }
     await audio.play();
   } catch (err: any) {
     swapping = false;
@@ -1172,6 +1376,63 @@ async function playSegment(gen: number, seekSeconds = 0): Promise<void> {
   readingState.set('playing');
   updatePositionFromClock();
   kickFiller();
+}
+
+/** Whether the segment about to play begins a new chapter or plan passage. */
+function startsNewPassage(): boolean {
+  const before = segments[segmentIndex - 1]?.marks;
+  const next = segments[segmentIndex]?.marks;
+  if (!before?.length || !next?.length) return false;
+  return before[before.length - 1].utterance.passageIndex !== next[0].utterance.passageIndex;
+}
+
+/**
+ * The speed was raised. What is banked now lasts less long, so work the wait
+ * out again, and if it falls short hold here, once, rather than run dry later.
+ */
+async function recheckAfterSpeedUp(): Promise<void> {
+  if (get(readingState) !== 'playing' || priming() || !fallingShort()) return;
+  const gen = generation;
+  const audio = getSharedTtsAudio();
+  holdGen = gen;
+  audio.pause();
+  await bank(gen);
+  if (gen !== generation) return;
+  if (get(readingState) === 'playing') {
+    await audio.play().catch(() => {
+      if (gen === generation) readingState.set('paused');
+    });
+  }
+  if (holdGen === gen) holdGen = -1;
+}
+
+/**
+ * The voice was changed while the reading was still loading, which is what the
+ * loading card's button is for: load again from the same line in the new one.
+ */
+function reloadInVoice(newVoice: string): void {
+  const from = holding()
+    ? currentMark()?.utterance
+    : segments[segmentIndex]?.marks[0]?.utterance ?? queue[renderCursor];
+  voiceId = newVoice;
+  const index = from ? queue.indexOf(from) : -1;
+  // Still looking up the text: it goes on in the new voice by itself.
+  if (index === -1) return;
+
+  const gen = ++generation;
+  for (let i = index; i < queue.length; i++) {
+    queue[i].pcm = undefined;
+    queue[i].seconds = undefined;
+    queue[i].sampleRate = undefined;
+  }
+  renderCursor = index;
+  segments = [];
+  segmentIndex = 0;
+  lastVerseKey = '';
+  measuredChars = 0;
+  measuredSeconds = 0;
+  heardVoices.clear();
+  void playSegment(gen);
 }
 
 /** Drop segments already played; keep one behind so a small rewind is cheap. */
@@ -1484,6 +1745,16 @@ function useOpening(opening: SavedOpening, utterances: Utterance[]): void {
 
 // ── public API ──────────────────────────────────────────────────────────────
 
+export interface StartOptions {
+  /** An alarm: speak within ALARM_MAX_WAIT_MS, whatever has been made by then. */
+  alarm?: boolean;
+}
+
+/** Bank before the first word of a start. */
+function bankToStart(gen: number, opts: StartOptions = {}): Promise<void> {
+  return opts.alarm ? bank(gen, HEAD_START_SECONDS, ALARM_MAX_WAIT_MS) : bank(gen, leastBank());
+}
+
 /**
  * Begin reading. Must be called from a user gesture: the audio element is
  * unlocked synchronously here so every later programmatic play is allowed,
@@ -1493,7 +1764,8 @@ export async function startReading(
   translationId: string,
   book: string,
   chapter: number,
-  verse: number | null = null
+  verse: number | null = null,
+  opts: StartOptions = {}
 ): Promise<void> {
   unlockTtsAudio();
 
@@ -1562,7 +1834,7 @@ export async function startReading(
       console.log(`🔊 Read Aloud starting from the saved opening (${opening.seconds.toFixed(0)} s)`);
       kickFiller();
     } else {
-      await buildHeadStart(gen);
+      await bankToStart(gen, opts);
     }
     if (gen !== generation) return;
 
@@ -1584,7 +1856,8 @@ export async function startReading(
  */
 export async function startReadingPlaylist(
   translationId: string,
-  passages: Passage[]
+  passages: Passage[],
+  opts: StartOptions = {}
 ): Promise<void> {
   unlockTtsAudio();
 
@@ -1658,7 +1931,7 @@ export async function startReadingPlaylist(
       console.log(`🔊 Read Aloud starting the plan from the saved opening (${opening.seconds.toFixed(0)} s)`);
       kickFiller();
     } else {
-      await buildHeadStart(gen);
+      await bankToStart(gen, opts);
     }
     if (gen !== generation) return;
 
@@ -1723,7 +1996,7 @@ export async function startReadingText(passage: TextPassage): Promise<void> {
     lastVerseKey = '';
     recomputeChapterOffsets(0);
 
-    await buildHeadStart(gen);
+    await bankToStart(gen);
     if (gen !== generation) return;
 
     await playSegment(gen);
@@ -1744,6 +2017,11 @@ export function pauseReading(): void {
 
 export function resumeReading(): void {
   if (get(readingState) !== 'paused') return;
+  // Still being made: it plays by itself when it is ready.
+  if (priming()) {
+    readingState.set('playing');
+    return;
+  }
   getSharedTtsAudio().play().then(
     () => readingState.set('playing'),
     () => {
@@ -1782,9 +2060,11 @@ function locate(predicate: (u: Utterance) => boolean): { index: number; at: numb
  */
 function seekTo(found: { index: number; at: number }): void {
   const gen = ++generation;
+  endPrep();
   const audio = getSharedTtsAudio();
 
-  if (found.index === segmentIndex) {
+  // The element can still hold the last place while a jump's audio is made.
+  if (found.index === segmentIndex && segments[found.index] === loadedSegment) {
     audio.currentTime = found.at;
     lastVerseKey = '';
     updatePositionFromClock();
@@ -1917,7 +2197,8 @@ export function skipParagraph(direction: 1 | -1): void {
 export function stopReading(): void {
   generation++;
   backendReported = false;
-  waitingForAudio.set(false);
+  endPrep();
+  holdGen = -1;
 
   swapping = true;
   const audio = getSharedTtsAudio();
@@ -1931,6 +2212,7 @@ export function stopReading(): void {
 
   queue = [];
   segments = [];
+  loadedSegment = null;
   renderCursor = 0;
   segmentIndex = 0;
   tailBook = '';
@@ -1943,8 +2225,7 @@ export function stopReading(): void {
   measuredChars = 0;
   measuredSeconds = 0;
   failedInARow = 0;
-  observedRate = 0;
-  priming = false;
+  heardVoices.clear();
 
   readingState.set('idle');
   readingError.set('');
@@ -1978,20 +2259,26 @@ if (typeof window !== 'undefined') {
   });
 
   audio.addEventListener('pause', () => {
-    if (swapping || audio.ended) return;
+    if (swapping || holding() || audio.ended) return;
     if (get(readingState) === 'playing') readingState.set('paused');
   });
 
   audio.addEventListener('play', () => {
-    if (swapping) return;
+    if (swapping || holding()) return;
     if (get(readingState) === 'paused') readingState.set('playing');
   });
+
+  const touched = () => (lastTouched = Date.now());
+  for (const type of ['pointerdown', 'touchmove', 'wheel', 'scroll']) {
+    window.addEventListener(type, touched, { passive: true, capture: true });
+  }
 
   window.addEventListener('settingsUpdated', () => {
     if (get(readingState) === 'idle') return;
     const settings = getTtsSettings();
 
     // Speed can change mid-sentence; rendered audio is still valid.
+    const faster = settings.rate > rate;
     rate = settings.rate;
     getSharedTtsAudio().playbackRate = rate;
 
@@ -1999,7 +2286,10 @@ if (typeof window !== 'undefined') {
     // the old voice, which is worse than a short pause. Changing the Greek
     // pronunciation or turning bilingual on is the same problem: the banked
     // audio no longer matches what was asked for.
-    if (settings.voiceId !== voiceId) {
+    if (settings.voiceId !== voiceId && (priming() || get(readingState) === 'starting')) {
+      console.log('🔊 Read Aloud is loading again in the new voice');
+      reloadInVoice(settings.voiceId);
+    } else if (settings.voiceId !== voiceId) {
       console.log('🔊 Read Aloud stopped: the voice changed');
       stopReading();
     } else if (
@@ -2008,6 +2298,8 @@ if (typeof window !== 'undefined') {
     ) {
       console.log('🔊 Read Aloud stopped: the reading language changed');
       stopReading();
+    } else if (faster) {
+      void recheckAfterSpeedUp();
     }
   });
 }

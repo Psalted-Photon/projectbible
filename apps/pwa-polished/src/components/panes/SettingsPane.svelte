@@ -1,7 +1,7 @@
 <script lang="ts">
   import { reloadApp } from '../../lib/back/webHistory';
   import { ArrowRight, X } from "phosphor-svelte";
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, tick } from "svelte";
   import {
     applyTheme, getSettings, updateSettings, getTtsSettings, getWakeAlarmSettings,
     getCustomThemeSettings, applyCustomThemeVars, MAX_COLOR_PRESETS,
@@ -25,7 +25,7 @@
     installMessage,
     installStatus,
   } from "../../lib/packInstaller";
-  import { paneStore } from "../../stores/paneStore";
+  import { paneStore, settingsSpot } from "../../stores/paneStore";
   import {
     Gear,
     Palette,
@@ -405,6 +405,22 @@
     }
   }
 
+  // ── Opened at a spot ────────────────────────────────────────────────────
+  // The Read Aloud loading card opens Settings at the voice. The list of
+  // voices shows once the worker has answered, so it waits for that.
+  let voiceLabelEl: HTMLElement | null = null;
+  let voiceSpotlit = false;
+  $: if ($settingsSpot === "voice") openSections.readAloud = true;
+  $: if ($settingsSpot === "voice" && voiceLabelEl && installedVoiceIds) void showVoice(voiceLabelEl);
+
+  async function showVoice(target: HTMLElement): Promise<void> {
+    settingsSpot.set(null);
+    await tick();
+    target.scrollIntoView({ block: "center" });
+    voiceSpotlit = true;
+    setTimeout(() => (voiceSpotlit = false), 2500);
+  }
+
   $: clearBackdrop = openSections.appearance;
 
   // Closed headers carry a summary of what is set inside, so the common
@@ -673,6 +689,7 @@
   }
 
   onDestroy(() => {
+    settingsSpot.set(null);
     window.removeEventListener("settingsUpdated", refreshExternalSummaries);
     window.removeEventListener("settingsUpdated", settingsChangedElsewhere);
     document.removeEventListener("visibilitychange", flushOnHide);
@@ -1409,7 +1426,7 @@
           </span>
         </button>
       {:else}
-      <label>
+      <label bind:this={voiceLabelEl} class="voice-label" class:spotlit={voiceSpotlit}>
         <span class="label-text">Voice</span>
         <select bind:value={ttsVoice}>
           {#if naturalVoices.length > 0}
@@ -2199,6 +2216,15 @@
     font-size: 0.8rem;
     line-height: 1.45;
     color: #999;
+  }
+
+  .voice-label {
+    border-radius: 8px;
+    transition: box-shadow 0.4s;
+  }
+
+  .voice-label.spotlit {
+    box-shadow: 0 0 0 6px rgba(230, 184, 74, 0.12), 0 0 0 7px rgba(230, 184, 74, 0.6);
   }
 
   .no-voices {

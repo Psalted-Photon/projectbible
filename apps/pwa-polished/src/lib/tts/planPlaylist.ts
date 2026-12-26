@@ -14,7 +14,7 @@ import { dayReadings } from '../planMaker/stats';
 import { planDisplayName } from '../readingPlans';
 import { navigationStore } from '../../stores/navigationStore';
 import { get } from 'svelte/store';
-import { startReadingPlaylist, type Passage } from './readingEngine';
+import { startReadingPlaylist, type Passage, type StartOptions } from './readingEngine';
 import { beginPlanRun } from './planTicker';
 
 /** A day's reading, ready to play, plus what has to be ticked off afterwards. */
@@ -63,13 +63,13 @@ export function goToPlanStart({ planId, planName, day, readings }: PlanPlaylist)
  * tick: synthesis takes a while, and until then the page sat wherever the user
  * happened to be. The voice has to be on the device already.
  */
-export function playPlanPlaylist(playlist: PlanPlaylist): void {
+export function playPlanPlaylist(playlist: PlanPlaylist, opts: StartOptions = {}): void {
   const { translation } = get(navigationStore);
   const [first] = playlist.readings;
   markReading(first);
   navigationStore.navigateTo(translation, first.book, first.startChapter, first.fromTop ? null : first.startVerse, false);
   beginPlanRun(playlist);
-  void startReadingPlaylist(translation, playlist.passages);
+  void startReadingPlaylist(translation, playlist.passages, opts);
 }
 
 /**

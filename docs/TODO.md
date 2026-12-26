@@ -10,7 +10,7 @@ code, not seen on a device.
 
 | # | Item | Size | Status |
 |---|------|------|--------|
-| 1 | Read Aloud stops to load, and lags the screen | Medium | Not started |
+| 1 | Read Aloud stops to load, and lags the screen | Medium | Built and pushed 2026-12-26, not live yet |
 | 2 | Reading Plans 2.0 | Large | In the app 2026-12-25, waiting for the user to try it |
 | 3 | Ring's Map button opens the real map | Small | Live 2026-12-25, waiting for the user to try it |
 | 4 | Regions drawn as areas, not pins | Large | Live 2026-12-25, waiting for the user to try it |
@@ -36,19 +36,20 @@ first word is fine. Must hold at faster speeds too (1.2x uses audio up faster).
   windows and settings are laggy, mostly just after reading starts. That session
   stopped before any work happened.
 
-**Today** (`lib/tts/readingEngine.ts`)
-- `buildHeadStart` starts playing at 20 seconds of audio **or** after 6 seconds of
-  waiting, whichever is first (`HEAD_START_SECONDS`, `HEAD_START_MAX_WAIT_MS`).
-- Speed is not part of that decision. `rate` is only used in `pace`, after playback
-  has begun. The speed slider goes from 0.5x to 1.5x.
-
-**Likely cause of the 8 words (from the code, not measured)**
-- A commentary's first two pieces are tiny: "Luke 2:2." and then "Adam Clarke,
-  Clarke's Commentary." That is about 8 words.
-- The next piece is up to 300 characters (`MAX_CHUNK_CHARS`), roughly 20 seconds of
-  speech, and nothing can play until all of it is made.
-- The 6-second clock also counts loading the voice. When it runs out with only the two
-  tiny pieces ready, it plays them and then waits for the big one.
+**Built 2026-12-26.** Typechecked and built only, plus the wait worked through on paper at
+several phone speeds. Not tried on a device. How it works is in
+`docs/FEATURES-REFERENCE.md`, section 16.1.
+- It waits until it has made enough to read to the end of what's queued without stopping,
+  going by how fast this phone makes audio and the playback speed, plus 20%.
+- A card shows how far along it is. With a natural voice it has "Switch to lighter voice",
+  which opens the voice settings in front. Picking a voice there while it loads starts
+  loading again in that voice, from the same line.
+- Raising the speed while it reads works it out again.
+- Natural voices always have about 20 seconds ready first, so the phone isn't working flat
+  out just after reading starts, which is when the screen lagged. After that, making audio
+  holds off while the screen is touched or scrolled.
+- The alarm still speaks within 6 seconds.
+- Also fixed: jumping to another verse while audio was being made could skip lines.
 
 **Decided by the user 2026-12-25**
 - Wait as long as needed. Once it starts, it doesn't stop.
@@ -57,18 +58,13 @@ first word is fine. Must hold at faster speeds too (1.2x uses audio up faster).
   voice settings in front of the user, at the right spot, so they pick the lighter
   voice themselves. It doesn't switch for them.
 
-**Rule to use instead of a flat "plus 20%"**
-- Measure how fast this phone makes audio (`observedRate` already does) and compare it
-  with the playback speed.
-- Faster than playback: start once there is enough to cover making the next piece.
-- Slower than playback: bank `length left x (1 - making speed / playback speed)`,
-  plus 20%, before the first word.
-- Also: make the first body pieces shorter, and don't count the title lines or the
-  voice loading toward the wait.
-- If the speed is raised while reading, work it out again.
-
-**Watch for:** `HEAD_START_MAX_WAIT_MS` was put there on purpose so alarms start
-quickly, and the alarm has its own saved opening. Don't slow the alarm down.
+**Left open**
+- The lag's cause comes from the code, not a measurement. While the card shows, the phone
+  still works flat out, so the screen can lag then.
+- With a voice slower than playback, chapters after the first wait in between, not before
+  the first word, because their text isn't loaded yet.
+- A phone that slows down by more than 20% partway can still run dry. It then waits once
+  for enough, instead of stopping over and over.
 
 ## 2. Reading Plans 2.0
 

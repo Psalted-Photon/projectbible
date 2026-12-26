@@ -18,6 +18,7 @@
   import PackRunCard from "./components/PackRunCard.svelte";
   import AppConfirm from "./components/AppConfirm.svelte";
   import FloatingTtsPlayer from "./components/FloatingTtsPlayer.svelte";
+  import ReadAloudLoading from "./components/ReadAloudLoading.svelte";
   import FloatingBiblePlayer from "./components/FloatingBiblePlayer.svelte";
   import VoiceLayer from "./components/VoiceLayer.svelte";
   import { byHeartGame } from "./lib/byHeart/game";
@@ -541,6 +542,10 @@
     <!-- Read Aloud for scripture once its player is pulled out of the navbar.
          Draws nothing while it is docked there. -->
     <FloatingBiblePlayer />
+
+    <!-- How long until Read Aloud speaks, and the way to a lighter voice.
+         Draws nothing once it is speaking. -->
+    <ReadAloudLoading />
 
     <!-- Voice Control: the mic button while it's switched on, and what a held
          mic shows. Loads no models until the first command. -->

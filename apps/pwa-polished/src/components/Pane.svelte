@@ -106,7 +106,8 @@
 
   // Over Harmonies (8000) and the windows raised above it (8500), as well as
   // over the reader; otherwise Settings opened from a harmony opens behind it.
-  $: zBase = $parallelStore.active ? 8600 : 100;
+  // Opened from the loading card, it goes over full-screen views too.
+  $: zBase = pane.onTop ? 10050 : $parallelStore.active ? 8600 : 100;
 
   $: paneStyle = `
     ${pane.position === "left" ? `left: 0; width: ${pane.width}%;` : ""}
