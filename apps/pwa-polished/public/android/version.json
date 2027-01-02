@@ -1,12 +1,12 @@
 {
-  "versionCode": 517954,
-  "versionName": "2026.12.26",
-  "published": "2026-12-26",
-  "notes": "Read Aloud no longer stops to load once it starts, and shows how far along it is while it gets ready. In commentaries and devotionals it says references the way you would: (Jn 3:15) is \"John three fifteen\". Tapping a commentary pill opens a real window you can resize and move. More names open their bio, including Quirinius, Phoebe and Clopas, and names in the Strong's KJV list are now links.",
+  "versionCode": 527084,
+  "versionName": "2027.1.1",
+  "published": "2027-01-02",
+  "notes": "Charles Spurgeon's commentary is now on the right verses. His Treasury of David lines up with each verse of the Psalms, and his Verse Expositions add Spurgeon pills to the rest of the Bible, such as John 3:16 and Romans 8:28.",
   "apk": {
-    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2026.12.26/irisBible-2026.12.26.apk",
-    "bytes": 987468692,
-    "sha256": "aa99f85ca081e6c4d38b964008e8cb336845965b2970d87dc7955ac3272361cf"
+    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2027.1.1/irisBible-2027.1.1.apk",
+    "bytes": 989891196,
+    "sha256": "ff7090e433d6dd2ba57aea80f157a0fdd057d2b706f75741d8a21b1d7465bac2"
   },
   "minAndroid": "7.0"
 }
