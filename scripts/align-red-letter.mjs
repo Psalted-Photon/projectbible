@@ -671,14 +671,35 @@ function makeVerseGetter(packFile) {
 // ── Source corrections ────────────────────────────────────────────────────────
 
 /**
- * Verses where a source marks narration as his words. Each entry replaces that
- * verse's spans with the words he actually says. Found by comparing how much
- * of each verse is red against WEB and BSB.
+ * Verses where a source marks the wrong words as his, or misses his. Each entry
+ * replaces that verse's spans with the words he actually says; [] means none of
+ * the verse is his. Found by comparing how much of each verse is red against WEB
+ * and BSB.
+ *
+ * Revelation, read through in all four on 2027-01-01:
+ *   1:8      "the Lord God ... the Almighty" is the Father, whom 1:4-5 names
+ *            apart from Jesus with the same "who is and who was".
+ *   4:1      the trumpet voice of 1:10-11, which is red there.
+ *   21:5-8   he who sits on the throne is the Father, apart from the Lamb.
+ *   22:14-15 his in WEB, whose quote runs from 12 to 16; not in NET, which
+ *            closes it after 13 and opens it again at 16.
  */
 const SOURCE_FIXES = {
+  web: {
+    'REV:1:8': [],
+    'REV:4:1': [{ text: '“Come up here, and I will show you the things which must happen after this.”' }],
+    'REV:21:5': [],
+    'REV:21:6': [],
+    'REV:21:7': [],
+    'REV:21:8': [],
+  },
   kjv: {
     // eBible's KJV keeps <wj> open through "And the common people heard him gladly."
     'MRK:12:37': [{ text: 'David therefore himself calleth him Lord; and whence is he then his son?' }],
+    'REV:1:8': [],
+    'REV:4:1': [{ text: 'Come up hither, and I will shew thee things which must be hereafter.' }],
+    // eBible's KJV has no <wj> on this verse at all.
+    'REV:16:15': [{ text: 'Behold, I come as a thief. Blessed is he that watcheth, and keepeth his garments, lest he walk naked, and they see his shame.' }],
   },
   net: {
     // WEB reports this as indirect speech ("he asked him if he saw anything"),
@@ -705,6 +726,14 @@ const SOURCE_FIXES = {
     // span was narration.
     'LUK:9:55': [],
     'LUK:9:56': [],
+    'REV:1:8': [],
+    'REV:4:1': [{ text: '“Come up here so that I can show you what must happen after these things.”' }],
+    'REV:21:5': [],
+    'REV:21:6': [],
+    'REV:21:7': [],
+    'REV:21:8': [],
+    'REV:22:14': [],
+    'REV:22:15': [],
   },
 };
 
@@ -781,7 +810,7 @@ for (const { id, getter } of translations) {
 // ── Verification samples ──────────────────────────────────────────────────────
 
 console.log('\n🔬 Verification:');
-const verifyKeys = ['MAT:5:3', 'JHN:3:5', 'JHN:3:11', 'JHN:3:16', 'JHN:14:6', 'REV:1:8', 'ACT:9:4'];
+const verifyKeys = ['MAT:5:3', 'JHN:3:5', 'JHN:3:11', 'JHN:3:16', 'JHN:14:6', 'REV:4:1', 'ACT:9:4'];
 for (const key of verifyKeys) {
   console.log(`\n  ${key}:`);
   for (const { id, getter } of translations) {
