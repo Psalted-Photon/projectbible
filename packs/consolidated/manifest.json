@@ -478,10 +478,10 @@
       "minAppVersion": "1.0.0",
       "size": 19075072,
       "sizeMB": 18.19,
-      "sha256": "9b0c08319815a080efadf0a2ff45f08ce94e2c83f248bb8c138297e4da8bcad2",
+      "sha256": "c736e574d7a1ad2e4fb7c0e5a84f185548192198467b623378ed6d9e9aa054fc",
       "dependencies": [],
       "downloadUrl": "/api/packs/word-links.sqlite",
-      "createdAt": "2026-11-04T21:21:34.004Z"
+      "createdAt": "2027-01-02T05:57:14.000Z"
     }
   ]
 }

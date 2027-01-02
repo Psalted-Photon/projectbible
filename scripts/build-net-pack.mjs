@@ -129,11 +129,19 @@ function unmarkFootnoteReferences(content) {
  * their punctuation ("Turn , turn", "the Christ ? This"), and 1 Peter 2:6 reads
  * "Look,I". All were checked against the publisher's labs.bible.org text.
  *
+ * Two verses run words together: Revelation 2:18 "writethe following" (and has
+ * a space inside its next opening quote) and Hebrews 10:8 "sin-offeringsyou".
+ * Five more came out that way because the scanner skips \sc, and the space
+ * after it: "sovereign Lordsays" (Isaiah 56:8, Ezekiel 20:5 and 22:3), "Lordis"
+ * (Lamentations 1:18), "Holyto" (Zechariah 14:20). \sc carries no text, so its
+ * closing marker goes and the space stays.
+ *
  * A space before punctuation is only a slip after a plain word or a closed \w.
  * After any other marker it is the marker's own required space ("\sc .”").
  * Footnotes are left as they are.
  */
 const NOTE_SPLIT = /(\\f [\s\S]*?\\f\*)/;
+const SMALL_CAPS_THEN_SPACE = /\\sc\*(?= +\\)/g;
 const STRAY_STAR = /\\qt\*(: \*|,,\*|\*)/g;
 const SPACED_PUNCTUATION = /(\S+) +([,;:?!.])(?=[\s’”]|$)/g;
 let slipsRepaired = 0;
@@ -156,6 +164,22 @@ function repairTypingSlips(content) {
         .replace('Look,I lay', () => {
           slipsRepaired++;
           return 'Look, I lay';
+        })
+        .replace(SMALL_CAPS_THEN_SPACE, () => {
+          slipsRepaired++;
+          return '';
+        })
+        .replace('writethe ', () => {
+          slipsRepaired++;
+          return 'write the ';
+        })
+        .replace(/“ (?=\\w This\|)/, () => {
+          slipsRepaired++;
+          return '“';
+        })
+        .replace('sin-offeringsyou ', () => {
+          slipsRepaired++;
+          return 'sin-offerings you ';
         });
     })
     .join('');

@@ -83,8 +83,10 @@ const STARTER_TRANSLATION = 'NET';
  *       why and quotes the KJV, not one that read "[[EMPTY]]".
  *   6 — 40 NET verses lose a stray "*" after an OT quotation (Acts 4:26 ended
  *       "his Christ: *.’"), and 13 lose a space before their punctuation.
+ *   7 — 7 NET verses had two words run together (Revelation 2:18 "writethe",
+ *       Ezekiel 20:5 "Lordsays").
  */
-const STARTER_REVISION = 6;
+const STARTER_REVISION = 7;
 const STARTER_REVISION_KEY = 'hexapla-starter-revision';
 
 /**
