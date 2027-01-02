@@ -1,12 +1,12 @@
 {
-  "versionCode": 527084,
-  "versionName": "2027.1.1",
+  "versionCode": 527351,
+  "versionName": "2027.1.1.2",
   "published": "2027-01-02",
-  "notes": "Charles Spurgeon's commentary is now on the right verses. His Treasury of David lines up with each verse of the Psalms, and his Verse Expositions add Spurgeon pills to the rest of the Bible, such as John 3:16 and Romans 8:28.",
+  "notes": "Jesus' words in Revelation are now red in all the right places. Revelation 16:15 is red in the KJV, \"Come up here\" in 4:1 is red in every translation, and words spoken by God the Father (1:8 and 21:5-8) are no longer red.",
   "apk": {
-    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2027.1.1/irisBible-2027.1.1.apk",
-    "bytes": 989891196,
-    "sha256": "ff7090e433d6dd2ba57aea80f157a0fdd057d2b706f75741d8a21b1d7465bac2"
+    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2027.1.1.2/irisBible-2027.1.1.2.apk",
+    "bytes": 989891136,
+    "sha256": "c60b5cf8048a3c2a18b9a35966b0e6c75404b854682ab4c8afee7fee24a59c66"
   },
   "minAndroid": "7.0"
 }
