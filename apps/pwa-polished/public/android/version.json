@@ -1,12 +1,12 @@
 {
-  "versionCode": 527378,
-  "versionName": "2027.1.1.3",
+  "versionCode": 527398,
+  "versionName": "2027.1.1.4",
   "published": "2027-01-02",
-  "notes": "Jesus' words in John 14:1-4 (\"Do not let your hearts be troubled\") are now red in the BSB. Also new today: red letter fixes in Revelation, in every translation.",
+  "notes": "Seven NET verses that ran two words together are fixed, such as Revelation 2:18 (\"write the following\") and Hebrews 10:8 (\"sin-offerings you\").",
   "apk": {
-    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2027.1.1.3/irisBible-2027.1.1.3.apk",
-    "bytes": 989891184,
-    "sha256": "c13487c1e98e17a974c51fe2f86d1a1e7efa76abb3875c7811c1441f720f37c0"
+    "url": "https://github.com/Psalted-Photon/projectbible/releases/download/android-2027.1.1.4/irisBible-2027.1.1.4.apk",
+    "bytes": 989891136,
+    "sha256": "fc8e18bdbba88595323b1cd9d97e663d378a7cb9da6ff5e83a45a256f7319228"
   },
   "minAndroid": "7.0"
 }
