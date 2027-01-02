@@ -693,6 +693,13 @@ const SOURCE_FIXES = {
     'REV:21:7': [],
     'REV:21:8': [],
   },
+  bsb: {
+    // The BSB source has no \wj on these four, though the same speech has it from 14:6 on.
+    'JHN:14:1': [{ text: '“Do not let your hearts be troubled. You believe in God; believe in Me as well.' }],
+    'JHN:14:2': [{ text: 'In My Father’s house are many rooms. If it were not so, would I have told you that I am going there to prepare a place for you?' }],
+    'JHN:14:3': [{ text: 'And if I go and prepare a place for you, I will come back and welcome you into My presence, so that you also may be where I am.' }],
+    'JHN:14:4': [{ text: 'You know the way to the place where I am going.”' }],
+  },
   kjv: {
     // eBible's KJV keeps <wj> open through "And the common people heard him gladly."
     'MRK:12:37': [{ text: 'David therefore himself calleth him Lord; and whence is he then his son?' }],
